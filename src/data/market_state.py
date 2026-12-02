@@ -184,7 +184,7 @@ class MarketState:
     def record_hourly_volatility(self, symbol: str):
         """Вызывается периодически (scheduler, раз в час) чтобы наполнять
         историю для median_volatility."""
-        v = self.realized_volatility(symbol, lookback_hours=24)
+        v = self.realized_volatility(symbol, lookback_minutes=60)
         if v > 0:
             self._hourly_vols[symbol].append(v)
 
