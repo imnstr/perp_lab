@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>perp_lab · config</title>
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@1.9.10"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-neutral-950 text-neutral-100 font-mono p-6">
+  <div class="flex items-center justify-between mb-4">
+    <h1 class="text-xl font-bold">perp_lab · config</h1>
+    <a href="/" class="text-blue-400 text-sm hover:underline">← dashboard</a>
+  </div>
+
+  <div id="cfg-root" class="space-y-6"></div>
+
+  <script>
+    async function load() {
+      const r = await fetch('/api/config');
+      const cfg = await r.json();
+      const root = document.getElementById('cfg-root');
+      root.innerHTML = '';
+
+      renderSection(root, 'Signal weights',   cfg.signals.weights,   'signals.weights');
+      renderSection(root, 'Signal enabled',   cfg.signals.enabled,   'signals.enabled');
+      renderSection(root, 'Risk',             flat(cfg.risk, 'risk'), null, true);
+      renderSection(root, 'Stops',            flat(cfg.stops, 'stops'), null, true);
+    }
+
+    function flat(obj, prefix) {
+      const out = {};
+      for (const [k, v] of Object.entries(obj)) {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          Object.assign(out, flat(v, `${prefix}.${k}`));
+        } else {
+          out[`${prefix}.${k}`] = v;
+        }
+      }
+      return out;
+    }
+
+    function renderSection(root, title, obj, pathPrefix, flatMode = false) {
+      const box = document.createElement('div');
+      box.className = 'bg-neutral-900 rounded-lg p-4 border border-neutral-800';
+      box.innerHTML = `<div class="text-sm font-bold mb-3">${title}</div>`;
+      const grid = document.createElement('div');
+      grid.className = 'grid grid-cols-2 gap-2';
+      for (const [k, v] of Object.entries(obj)) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2 text-sm';
+        const label = document.createElement('label');
+        label.className = 'w-56 text-neutral-400 text-xs';
+        label.textContent = k;
+        const input = document.createElement('input');
+        input.className = 'bg-neutral-800 border border-neutral-700 rounded px-2 py-1 w-32 text-right';
+        if (typeof v === 'boolean') { input.type = 'checkbox'; input.checked = v; }
+        else { input.type = typeof v === 'number' ? 'number' : 'text'; input.value = v; input.step = 'any'; }
+        input.dataset.path = pathPrefix ? `${pathPrefix}.${k}` : k;
+        row.appendChild(label); row.appendChild(input);
+        grid.appendChild(row);
+      }
+      box.appendChild(grid);
+      const btn = document.createElement('button');
+      btn.className = 'mt-3 bg-blue-700 hover:bg-blue-600 px-3 py-1 rounded text-sm';
+      btn.textContent = 'Apply';
+      btn.onclick = () => applySection(grid);
+      box.appendChild(btn);
+      root.appendChild(box);
+    }
+
+    async function applySection(grid) {
+      const patch = {};
+      grid.querySelectorAll('input').forEach(inp => {
+        const val = inp.type === 'checkbox' ? inp.checked
+                  : inp.type === 'number'   ? Number(inp.value)
+                  : inp.value;
+        setByPath(patch, inp.dataset.path, val);
+      });
+      const r = await fetch('/api/config/update', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (r.ok) alert('applied'); else alert('error: ' + await r.text());
+    }
+
+    function setByPath(obj, path, val) {
+      const parts = path.split('.');
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur[parts[i]] ??= {};
+        cur = cur[parts[i]];
+      }
+      cur[parts[parts.length - 1]] = val;
+    }
+
+    load();
+  </script>
+</body>
+</html>

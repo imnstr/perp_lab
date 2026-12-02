@@ -1,0 +1,55 @@
+services:
+
+  trader:
+    build: .
+    image: perp_lab:latest
+    container_name: perp_lab_trader
+    restart: unless-stopped
+    command: python -m src.main --mode paper --config config/scalp.yaml
+    volumes:
+      - ./config:/app/config
+      - ./logs:/app/logs
+      - trader_db:/app/db
+      - ./perp_lab_scalp.db:/app/perp_lab_scalp.db
+    environment:
+      - HYPERLIQUID_PRIVATE_KEY=${HYPERLIQUID_PRIVATE_KEY:-}
+      - HYPERLIQUID_WALLET_ADDRESS=${HYPERLIQUID_WALLET_ADDRESS:-}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      - "${WEB_PORT:-8787}:8787"
+
+  collector:
+    image: perp_lab:latest
+    container_name: perp_lab_collector
+    restart: unless-stopped
+    command: python -m research.data.collector --symbols BTC,ETH,SOL,HYPE,DOGE,AVAX,LINK,SUI
+    volumes:
+      - ./research/data/ticks:/app/research/data/ticks
+      - ./logs:/app/logs
+    depends_on:
+      - trader   # build dependency only, не runtime
+    environment:
+      - PYTHONUNBUFFERED=1
+
+  # Backup cron: каждые 6 часов упаковывает ticks + db в tar.gz
+  backup:
+    image: alpine:latest
+    container_name: perp_lab_backup
+    restart: unless-stopped
+    volumes:
+      - ./research/data/ticks:/data/ticks:ro
+      - ./perp_lab_scalp.db:/data/perp_lab_scalp.db:ro
+      - ./backups:/backups
+    command: >
+      sh -c "while true; do
+        ts=$$(date +%Y%m%d_%H%M%S);
+        tar -czf /backups/snapshot_$$ts.tar.gz -C /data ticks perp_lab_scalp.db 2>/dev/null || true;
+        find /backups -name 'snapshot_*.tar.gz' -mtime +7 -delete;
+        echo \"[BACKUP] $$ts done\";
+        sleep 21600;
+      done"
+
+volumes:
+  trader_db:

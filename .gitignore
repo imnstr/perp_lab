@@ -1,0 +1,19 @@
+
+backtest_results/
+backups/
+config_history/
+data/history/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+.env
+# Large / sensitive — не коммитим
+*.log
+logs/
+perp_lab.db
+perp_lab_scalp.db
+*.pyc
+__pycache__/
+research/data/ticks/
+.venv/

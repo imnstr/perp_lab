@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>perp_lab · dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg:#0a0b10; --panel:#151823; --border:#20242e; --text:#e8eaed; --muted:#6b7280; --accent:#60a5fa; --green:#10b981; --red:#ef4444; --amber:#f59e0b; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
+    .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+    .kpi-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 500; }
+    .kpi-val { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -.02em; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+    .pill-live { background: rgba(16,185,129,.12); color: var(--green); }
+    .pill-paper { background: rgba(245,158,11,.12); color: var(--amber); }
+    .pulse { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+    .conv-chip { font-family: 'JetBrains Mono', monospace; font-weight: 700; padding: 2px 8px; border-radius: 5px; font-size: 11px; }
+    .conv-low { background: rgba(107,114,128,.15); color: var(--muted); }
+    .conv-high { background: rgba(96,165,250,.15); color: var(--accent); }
+    .conv-trig { background: rgba(16,185,129,.15); color: var(--green); }
+    .conv-trig-neg { background: rgba(239,68,68,.15); color: var(--red); }
+    button { font-family: inherit; font-size: 12px; border: none; cursor: pointer; border-radius: 6px; padding: 5px 10px; }
+    button.danger { background: var(--red); color: white; font-weight: 600; }
+    button.danger:hover { filter: brightness(1.1); }
+    a { color: var(--accent); text-decoration: none; font-size: 12px; }
+    a:hover { text-decoration: underline; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th { text-align: left; font-size: 10px; font-weight: 500; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; padding: 5px 6px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
+    td { padding: 5px 6px; font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; border-bottom: 1px solid rgba(32,36,46,.4); white-space: nowrap; }
+    .scroll-y { overflow-y: auto; }
+    .scroll-y::-webkit-scrollbar { width: 6px; }
+    .scroll-y::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    .signal-row { display: grid; grid-template-columns: 70px 1fr 50px; gap: 8px; align-items: center; font-size: 11px; padding: 3px 0; }
+    .sbar { height: 3px; border-radius: 2px; background: var(--border); position: relative; }
+    .sbar > span { position: absolute; top: 0; height: 100%; left: 50%; transition: width .3s; border-radius: 2px; }
+    .sbar > span.pos { background: var(--green); }
+    .sbar > span.neg { background: var(--red); right: 50%; left: auto; }
+    .layout { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; grid-template-rows: auto auto 1fr; gap: 10px; padding: 10px; height: calc(100vh - 44px); }
+    .header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+    .kpi { padding: 10px 12px; }
+    .kpi-val-sm { font-size: 20px; }
+    .chart-cell { grid-column: 1 / 3; grid-row: 2 / 4; padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; }
+    .chart-wrap { flex: 1; min-height: 0; position: relative; }
+    .signals-cell { grid-column: 3 / 5; grid-row: 2; padding: 10px 12px; min-height: 0; }
+    .signals-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+    .sym-card { background: rgba(255,255,255,.02); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+    .pos-cell { grid-column: 3 / 5; grid-row: 3; padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; }
+    .pos-wrap { flex: 1; min-height: 0; overflow-y: auto; }
+    .trades-bar { grid-column: 1 / -1; padding: 0; min-height: 0; display: none; }
+  </style>
+</head>
+<body>
+
+<header class="px-4 py-2 flex items-center justify-between" style="border-bottom: 1px solid var(--border);">
+  <div class="flex items-center" style="gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 6px;">
+      <div style="width: 22px; height: 22px; border-radius: 5px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #60a5fa, #a78bfa);">
+        <span style="color: white; font-weight: 700; font-size: 10px;">PL</span>
+      </div>
+      <h1 style="font-size: 13px; font-weight: 600;">perp_lab</h1>
+    </div>
+    <span id="mode-pill" class="pill pill-paper"><span class="pulse"></span>PAPER</span>
+    <span class="mono" style="font-size: 10px; color: var(--muted);" id="uptime">—</span>
+    <span class="mono" style="font-size: 10px; color: var(--muted);" id="syms">—</span>
+  </div>
+  <div class="flex items-center" style="gap: 10px;">
+    <button onclick="toggleTrades()" style="background: var(--border); color: var(--text);">Trades</button>
+    <a href="/static/config.html">Config →</a>
+    <button onclick="killSwitch()" class="danger">Kill</button>
+  </div>
+</header>
+
+<div class="layout">
+
+  <section class="panel kpi">
+    <div class="kpi-label">Equity</div>
+    <div class="kpi-val kpi-val-sm" id="equity">$—</div>
+    <div class="mono" style="font-size: 10px; color: var(--muted); margin-top: 2px;" id="equity-sub">—</div>
+  </section>
+  <section class="panel kpi">
+    <div class="kpi-label">Realized PnL</div>
+    <div class="kpi-val kpi-val-sm" id="realized">$—</div>
+    <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">за сессию</div>
+  </section>
+  <section class="panel kpi">
+    <div class="kpi-label">Drawdown</div>
+    <div class="kpi-val kpi-val-sm" id="dd">—</div>
+    <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">от пика</div>
+  </section>
+  <section class="panel kpi">
+    <div class="kpi-label">Positions</div>
+    <div class="kpi-val kpi-val-sm" id="pos-count">—</div>
+    <div class="mono" style="font-size: 10px; color: var(--muted); margin-top: 2px;" id="pos-notional">notional $—</div>
+  </section>
+
+  <section class="panel chart-cell">
+    <div class="flex items-center justify-between" style="margin-bottom: 6px;">
+      <div class="kpi-label">Equity Curve</div>
+      <div style="font-size: 10px; color: var(--muted);" id="chart-info">—</div>
+    </div>
+    <div class="chart-wrap"><canvas id="equity-chart"></canvas></div>
+  </section>
+
+  <section class="panel signals-cell">
+    <div class="flex items-center justify-between">
+      <div class="kpi-label">Live Signals</div>
+      <div style="font-size: 10px; color: var(--muted);">обновление 3с</div>
+    </div>
+    <div id="signals-grid" class="signals-row"></div>
+  </section>
+
+  <section class="panel pos-cell">
+    <div class="flex items-center justify-between" style="margin-bottom: 6px;">
+      <div class="kpi-label">Open Positions</div>
+      <div style="font-size: 10px; color: var(--muted);" id="pos-info">—</div>
+    </div>
+    <div class="pos-wrap">
+      <div id="positions"><div style="font-size: 12px; color: var(--muted);">нет открытых позиций</div></div>
+    </div>
+  </section>
+
+  <section id="trades-cell" class="panel trades-bar scroll-y" style="grid-column: 1 / -1; grid-row: 4; max-height: 200px; padding: 10px 12px;">
+    <div class="kpi-label" style="margin-bottom: 6px;">Recent Trades (last 15)</div>
+    <div id="trades"><div style="font-size: 12px; color: var(--muted);">сделок ещё нет</div></div>
+  </section>
+
+</div>
+
+<script>
+  let cfg = null;
+  const bootTs = Date.now();
+
+  async function fetchJSON(url) {
+    try { const r = await fetch(url); return r.ok ? await r.json() : null; }
+    catch { return null; }
+  }
+
+  async function loadConfig() {
+    cfg = await fetchJSON('/api/config');
+    if (!cfg) return;
+    document.getElementById('mode-pill').innerHTML = '<span class="pulse"></span>' + cfg.mode.toUpperCase();
+    document.getElementById('mode-pill').className = 'pill pill-' + (cfg.mode === 'live' ? 'live' : 'paper');
+    document.getElementById('syms').textContent = cfg.symbols.join(' · ');
+    buildSignalsGrid(cfg.symbols);
+  }
+
+  function buildSignalsGrid(symbols) {
+    const grid = document.getElementById('signals-grid');
+    grid.innerHTML = symbols.map(sym => `
+      <div class="sym-card">
+        <div class="flex items-center justify-between" style="margin-bottom: 6px;">
+          <div style="font-weight: 600; font-size: 12px;">${sym}</div>
+          <div class="conv-chip conv-low" id="conv-${sym}">—</div>
+        </div>
+        <div id="sig-${sym}"></div>
+        <div style="font-size: 9px; color: var(--muted); margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border);" id="meta-${sym}">—</div>
+      </div>
+    `).join('');
+  }
+
+  function convClass(v, thr) {
+    if (Math.abs(v) < thr * 0.5) return 'conv-low';
+    if (Math.abs(v) < thr) return 'conv-high';
+    return v > 0 ? 'conv-trig' : 'conv-trig-neg';
+  }
+
+  async function refreshStats() {
+    const s = await fetchJSON('/api/stats');
+    if (!s) return;
+    document.getElementById('equity').textContent = '$' + s.equity.toFixed(2);
+    document.getElementById('equity-sub').textContent =
+      ((s.equity / 1000 - 1) * 100).toFixed(2) + '% (start $1000)';
+    const r = document.getElementById('realized');
+    r.textContent = (s.realized >= 0 ? '+$' : '-$') + Math.abs(s.realized).toFixed(2);
+    r.style.color = s.realized > 0 ? 'var(--green)' : s.realized < 0 ? 'var(--red)' : 'var(--text)';
+    const dd = document.getElementById('dd');
+    dd.textContent = s.dd_pct.toFixed(2) + '%';
+    dd.style.color = s.dd_pct < -5 ? 'var(--red)' : s.dd_pct < -1 ? 'var(--amber)' : 'var(--text)';
+    document.getElementById('pos-count').textContent = s.positions.length;
+    const notional = s.positions.reduce((a, p) => a + Math.abs(p.notional_usd), 0);
+    document.getElementById('pos-notional').textContent = 'notional $' + notional.toFixed(2);
+    document.getElementById('pos-info').textContent = s.positions.length + ' / ' + (cfg?.risk.max_concurrent || 3);
+
+    const posDiv = document.getElementById('positions');
+    if (!s.positions.length) {
+      posDiv.innerHTML = '<div style="font-size: 12px; color: var(--muted);">нет открытых позиций</div>';
+    } else {
+      posDiv.innerHTML = '<table><thead><tr><th>Sym</th><th>Side</th><th>Entry</th><th>Size$</th><th>PnL</th></tr></thead><tbody>'
+        + s.positions.map(p => {
+          const c = p.peak_pnl_usd > 0 ? 'var(--green)' : p.peak_pnl_usd < 0 ? 'var(--red)' : 'var(--text)';
+          return `<tr>
+            <td style="font-weight: 600;">${p.symbol}</td>
+            <td><span class="pill ${p.side==='long'?'pill-live':'pill-paper'}">${p.side}</span></td>
+            <td>$${p.entry_price.toFixed(2)}</td>
+            <td>$${Math.abs(p.notional_usd).toFixed(0)}</td>
+            <td style="color: ${c};">${p.peak_pnl_usd >= 0 ? '+' : ''}$${p.peak_pnl_usd.toFixed(2)}</td>
+          </tr>`;
+        }).join('') + '</tbody></table>';
+    }
+
+    const up = Math.floor((Date.now() - bootTs) / 1000);
+    const h = Math.floor(up/3600), m = Math.floor((up%3600)/60), sec = up%60;
+    document.getElementById('uptime').textContent =
+      'up ' + (h>0?h+'h ':'') + (m>0?m+'m ':'') + sec + 's';
+  }
+
+  async function refreshSignals() {
+    if (!cfg) return;
+    const thr = cfg.signals.threshold_entry;
+    for (const sym of cfg.symbols) {
+      const s = await fetchJSON(`/api/signals/${sym}`);
+      const card = document.getElementById(`sig-${sym}`);
+      const conv = document.getElementById(`conv-${sym}`);
+      const meta = document.getElementById(`meta-${sym}`);
+      if (!card) continue;
+      if (!s || !s.breakdown) {
+        card.innerHTML = '<div style="font-size: 10px; color: var(--muted);">нет данных</div>';
+        continue;
+      }
+      conv.textContent = (s.conviction >= 0 ? '+' : '') + s.conviction.toFixed(3);
+      conv.className = 'conv-chip ' + convClass(s.conviction, thr);
+      card.innerHTML = Object.entries(s.breakdown).map(([k, v]) => {
+        const sign = v >= 0 ? 'pos' : 'neg';
+        const col = v > 0 ? 'var(--green)' : v < 0 ? 'var(--red)' : 'var(--muted)';
+        const pct = Math.min(Math.abs(v) * 50, 50);
+        return `<div class="signal-row">
+          <span style="color: var(--muted); font-size: 10px;">${k}</span>
+          <div class="sbar"><span class="${sign}" style="width:${pct}%;"></span></div>
+          <span class="mono" style="color: ${col}; text-align: right; font-size: 10px; font-weight: 600;">${v>=0?'+':''}${v.toFixed(2)}</span>
+        </div>`;
+      }).join('');
+      const regime = s.meta?.trend?.regime || s.meta?.regime?.regime || 'chop';
+      meta.textContent = 'regime: ' + regime + ' · threshold ±' + thr.toFixed(2);
+    }
+  }
+
+  async function refreshTrades() {
+    const t = await fetchJSON('/api/trades?limit=15');
+    const div = document.getElementById('trades');
+    if (!t || !t.length) {
+      div.innerHTML = '<div style="font-size: 12px; color: var(--muted);">сделок ещё нет</div>';
+      return;
+    }
+    div.innerHTML = '<table><thead><tr><th>Time</th><th>Sym</th><th>Side</th><th>Action</th><th>Price</th><th>Size$</th><th>PnL</th><th style="font-family: Inter;">Reason</th></tr></thead><tbody>'
+      + t.map(x => {
+        const pnl = x.realized_pnl_usd;
+        const col = pnl > 0 ? 'var(--green)' : pnl < 0 ? 'var(--red)' : 'var(--muted)';
+        const pnlStr = pnl != null ? (pnl>=0?'+$':'-$')+Math.abs(pnl).toFixed(2) : '—';
+        return `<tr>
+          <td style="color: var(--muted); font-size: 10px;">${new Date(x.ts*1000).toLocaleTimeString()}</td>
+          <td style="font-weight: 600;">${x.symbol}</td>
+          <td><span class="pill ${x.side==='long'?'pill-live':'pill-paper'}">${x.side}</span></td>
+          <td style="font-size: 10px;">${x.action}</td>
+          <td>$${(x.price||0).toFixed(2)}</td>
+          <td>$${(x.notional_usd||0).toFixed(0)}</td>
+          <td style="color: ${col};">${pnlStr}</td>
+          <td style="color: var(--muted); font-family: Inter; font-size: 10px;">${x.reason || ''}</td>
+        </tr>`;
+      }).join('') + '</tbody></table>';
+  }
+
+  function toggleTrades() {
+    const t = document.getElementById('trades-cell');
+    t.style.display = t.style.display === 'block' ? 'none' : 'block';
+  }
+
+  let chart;
+  async function refreshChart() {
+    const d = await fetchJSON('/api/equity_curve');
+    if (!d || !d.length) return;
+    const labels = d.map(x => new Date(x.ts*1000).toLocaleTimeString());
+    const data = d.map(x => x.equity);
+    document.getElementById('chart-info').textContent =
+      d.length + ' snaps · $' + data[data.length-1].toFixed(2);
+    if (!chart) {
+      const ctx = document.getElementById('equity-chart').getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, 180);
+      grad.addColorStop(0, 'rgba(96,165,250,.25)');
+      grad.addColorStop(1, 'rgba(96,165,250,0)');
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets: [{
+          label: 'equity', data,
+          borderColor: '#60a5fa', borderWidth: 1.5,
+          backgroundColor: grad, fill: true,
+          tension: .25, pointRadius: 0, pointHoverRadius: 3,
+        }]},
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { intersect: false, mode: 'index' },
+          plugins: { legend: { display: false }, tooltip: { backgroundColor: '#151823', borderColor: '#20242e', borderWidth: 1 } },
+          scales: {
+            y: { ticks: { color: '#6b7280', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(32,36,46,.5)' } },
+            x: { ticks: { color: '#6b7280', font: { family: 'JetBrains Mono', size: 10 }, maxRotation: 0, autoSkipPadding: 40 }, grid: { display: false } },
+          },
+        },
+      });
+    } else {
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = data;
+      chart.update('none');
+    }
+  }
+
+  async function killSwitch() {
+    if (!confirm('Закрыть все позиции и остановить торговлю?')) return;
+    await fetch('/api/kill-switch', { method: 'POST' });
+    alert('Kill switch invoked.');
+  }
+
+  (async () => {
+    await loadConfig();
+    refreshStats(); refreshSignals(); refreshTrades(); refreshChart();
+    setInterval(refreshStats, 2000);
+    setInterval(refreshSignals, 3000);
+    setInterval(refreshTrades, 10000);
+    setInterval(refreshChart, 15000);
+  })();
+</script>
+</body>
+</html>

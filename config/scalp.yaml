@@ -1,0 +1,114 @@
+mode: paper
+
+exchange:
+  name: hyperliquid
+  endpoint: https://api.hyperliquid.xyz
+  ws_endpoint: wss://api.hyperliquid.xyz/ws
+  freeze_on_boot: true
+
+# больше пар → больше shots on goal в скальп-режиме
+symbols:
+  - BTC
+  - ETH
+  - SOL
+  - HYPE
+  - DOGE
+  - AVAX
+  - LINK
+  - SUI
+
+capital:
+  starting_equity_usd: 1000
+  base_currency: USDC
+
+signals:
+  enabled:
+    trend:        true
+    cvd_div:      true
+    funding:      false       # на 5-15m funding не меняется, отключаем шум
+    liq_hunt:     false
+    book_imb:     true        # на скальпе order-book imbalance реально работает
+    corr_break:   true
+    pair_zscore:  true
+  weights:
+    trend:        0.15
+    cvd_div:      0.25
+    funding:      0.0
+    liq_hunt:     0.0
+    book_imb:     0.20
+    corr_break:   0.15
+    pair_zscore:  0.25
+  # Ниже threshold — больше сделок, scalp это активный режим
+  threshold_entry: 0.25
+
+# на коротких таймфреймах ADX менее чувствителен — снижаем планку
+regime:
+  adx_trend_min:    20
+  adx_range_max:    12
+  hurst_trend_min:  0.52
+  hurst_range_max:  0.48
+  adx_period:       14
+  hurst_window:     200
+
+risk:
+  base_size_pct:        3.0
+  kelly_fraction:       0.35
+  min_notional_usd:     2.0     # scalp: разрешаем маленькие позиции (много сделок)
+  max_concurrent:       5       # больше параллельных позиций
+  max_notional_pct:     80
+  per_position_cap_pct: 15
+
+  drawdown:
+    daily_pct:          2.0     # жёстче daily drawdown на скальпе
+    weekly_pct:         8.0
+    total_pct:          20.0
+
+  volatility:
+    soft_multiple:      2.0
+    hard_multiple:      3.5
+    median_window_days: 14
+
+  correlation:
+    threshold:          0.80    # жёстче — ибо на скальпе легко набрать кучу корр. позиций
+    reduction_factor:   0.6
+    rolling_window_hours: 12
+
+  funding_spike:
+    delta_threshold:    0.001
+    pause_intervals:    2
+
+# Скальп-стопы: tighter + коротки time-stop
+stops:
+  atr_period:        14
+  atr_mult_stop:     1.5         # 1.5×ATR (на 5m ~ 0.3-0.6%)
+  atr_mult_take:     2.5         # 2.5×ATR
+  trailing_trigger:  1.2
+  trailing_distance: 0.8
+  time_stop_hours:   0.5         # 30 минут max удержание
+  partial_take_frac: 0.5
+
+execution:
+  default_style:       maker
+  max_slippage_bps:    10
+  iceberg_slices:      3
+  twap_duration_min:   3
+  post_only_retry_cnt: 2
+
+alerts:
+  telegram:
+    enabled:  true
+    chat_id:  null
+  thresholds:
+    position_notional_usd: 50
+    pnl_day_usd:           10
+    error_rate:            0.1
+
+web:
+  host:                127.0.0.1
+  port:                8787
+  auth_required:       false
+
+storage:
+  db_path:             perp_lab_scalp.db
+  wal_mode:            true
+  snapshot_interval_s: 30        # чаще snapshot на скальпе

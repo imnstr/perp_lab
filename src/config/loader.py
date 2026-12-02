@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import yaml
+from pydantic import BaseModel, Field
+
+
+class SignalsCfg(BaseModel):
+    enabled: dict[str, bool]
+    weights: dict[str, float]
+    threshold_entry: float = 0.4
+
+
+class DrawdownCfg(BaseModel):
+    daily_pct:  float = 3.0
+    weekly_pct: float = 10.0
+    total_pct:  float = 30.0
+
+
+class VolatilityCfg(BaseModel):
+    soft_multiple: float = 2.5
+    hard_multiple: float = 4.0
+    median_window_days: int = 30
+
+
+class CorrelationCfg(BaseModel):
+    threshold: float = 0.75
+    reduction_factor: float = 0.5
+    rolling_window_hours: int = 24
+
+
+class FundingSpikeCfg(BaseModel):
+    delta_threshold: float = 0.001
+    pause_intervals: int = 2
+
+
+class RiskCfg(BaseModel):
+    base_size_pct:       float = 2.0
+    kelly_fraction:      float = 0.3
+    max_concurrent:      int   = 3
+    max_notional_pct:    float = 60
+    per_position_cap_pct: float = 20
+    min_notional_usd:    float = 5.0
+    drawdown:    DrawdownCfg    = Field(default_factory=DrawdownCfg)
+    volatility:  VolatilityCfg  = Field(default_factory=VolatilityCfg)
+    correlation: CorrelationCfg = Field(default_factory=CorrelationCfg)
+    funding_spike: FundingSpikeCfg = Field(default_factory=FundingSpikeCfg)
+
+
+class StopsCfg(BaseModel):
+    atr_period:        int   = 14
+    atr_mult_stop:     float = 2.0
+    atr_mult_take:     float = 3.0
+    trailing_trigger:  float = 1.5
+    trailing_distance: float = 1.0
+    time_stop_hours:   float = 4
+    partial_take_frac: float = 0.5
+
+
+class ExecutionCfg(BaseModel):
+    default_style:       str = "maker"
+    max_slippage_bps:    int = 15
+    iceberg_slices:      int = 4
+    twap_duration_min:   int = 10
+    post_only_retry_cnt: int = 3
+
+
+class AlertThresholdsCfg(BaseModel):
+    position_notional_usd: float = 100
+    pnl_day_usd:           float = 20
+    error_rate:            float = 0.1
+
+
+class TelegramCfg(BaseModel):
+    enabled: bool = True
+    chat_id: int | None = None
+
+
+class AlertsCfg(BaseModel):
+    telegram:   TelegramCfg         = Field(default_factory=TelegramCfg)
+    thresholds: AlertThresholdsCfg  = Field(default_factory=AlertThresholdsCfg)
+
+
+class WebCfg(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8787
+    auth_required: bool = False
+
+
+class StorageCfg(BaseModel):
+    db_path:             str  = "perp_lab.db"
+    wal_mode:            bool = True
+    snapshot_interval_s: int  = 60
+
+
+class ExchangeCfg(BaseModel):
+    name:         str
+    endpoint:     str
+    ws_endpoint:  str
+    freeze_on_boot: bool = True
+
+
+class CapitalCfg(BaseModel):
+    starting_equity_usd: float = 1000
+    base_currency: str = "USDC"
+
+
+class RegimeCfg(BaseModel):
+    adx_trend_min:   float = 25
+    adx_range_max:   float = 15
+    hurst_trend_min: float = 0.55
+    hurst_range_max: float = 0.45
+    adx_period:      int   = 14
+    hurst_window:    int   = 200
+
+
+class Config(BaseModel):
+    mode:     str
+    exchange: ExchangeCfg
+    symbols:  list[str]
+    capital:  CapitalCfg
+    signals:  SignalsCfg
+    regime:   RegimeCfg
+    risk:     RiskCfg
+    stops:    StopsCfg
+    execution: ExecutionCfg
+    alerts:   AlertsCfg
+    web:      WebCfg
+    storage:  StorageCfg
+
+
+class ConfigLoader:
+    """Загружает конфиг, применяет patch'и в рантайме, пишет историю."""
+
+    def __init__(self, path: Path, history_dir: Path):
+        self.path = path
+        self.history_dir = history_dir
+        self.history_dir.mkdir(parents=True, exist_ok=True)
+        self._cfg: Config | None = None
+        self._subs: list[Callable[[Config], None]] = []
+        self._lock = asyncio.Lock()
+
+    def load(self) -> Config:
+        with open(self.path) as f:
+            raw = yaml.safe_load(f)
+        self._cfg = Config.model_validate(raw)
+        return self._cfg
+
+    @property
+    def current(self) -> Config:
+        if self._cfg is None:
+            return self.load()
+        return self._cfg
+
+    def subscribe(self, cb: Callable[[Config], None]):
+        self._subs.append(cb)
+
+    async def apply_patch(self, patch: dict[str, Any]) -> Config:
+        async with self._lock:
+            current = self.current.model_dump()
+            merged  = _deep_merge(current, patch)
+            new_cfg = Config.model_validate(merged)
+
+            if current.get("exchange") != merged.get("exchange"):
+                raise RuntimeError("exchange has freeze_on_boot=true, cannot change at runtime")
+            if current.get("symbols") != merged.get("symbols"):
+                raise RuntimeError("symbols has freeze_on_boot=true, cannot change at runtime")
+
+            ts = int(time.time())
+            shutil.copy(self.path, self.history_dir / f"config_{ts}.yaml")
+            tmp = self.path.with_suffix(".tmp")
+            with open(tmp, "w") as f:
+                yaml.safe_dump(merged, f, sort_keys=False)
+            shutil.move(tmp, self.path)
+
+            (self.history_dir / f"patch_{ts}.json").write_text(json.dumps(patch, indent=2))
+            self._cfg = new_cfg
+
+            for cb in self._subs:
+                try:
+                    cb(new_cfg)
+                except Exception as e:
+                    print(f"[CFG] subscriber error: {e}")
+
+            return new_cfg
+
+
+def _deep_merge(base: dict, patch: dict) -> dict:
+    out = dict(base)
+    for k, v in patch.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(path: str | Path = "config/default.yaml") -> Config:
+    return ConfigLoader(Path(path), Path("config_history")).load()

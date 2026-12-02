@@ -1,0 +1,106 @@
+mode: paper
+
+exchange:
+  name: hyperliquid
+  endpoint: https://api.hyperliquid.xyz
+  ws_endpoint: wss://api.hyperliquid.xyz/ws
+  freeze_on_boot: true
+
+symbols:
+  - BTC
+  - ETH
+  - SOL
+  - HYPE
+  - DOGE
+
+capital:
+  starting_equity_usd: 1000
+  base_currency: USDC
+
+signals:
+  enabled:
+    trend:        true
+    cvd_div:      true
+    funding:      true
+    liq_hunt:     false     # отключён — HL публичного liq-feed не отдаёт (см. GAPS.md)
+    book_imb:     false
+    corr_break:   true
+    pair_zscore:  true      # stat-arb сигнал: z-отклонение ratio к лидеру
+  weights:
+    trend:        0.20
+    cvd_div:      0.20
+    funding:      0.10
+    liq_hunt:     0.20
+    book_imb:     0.10
+    corr_break:   0.10
+    pair_zscore:  0.20      # высокий вес — это сильный сигнал mean-reversion
+  threshold_entry: 0.40
+
+regime:
+  adx_trend_min:       25
+  adx_range_max:       15
+  hurst_trend_min:     0.55
+  hurst_range_max:     0.45
+  adx_period:          14
+  hurst_window:        200
+
+risk:
+  base_size_pct:       2.0
+  kelly_fraction:      0.3
+  max_concurrent:      3
+  max_notional_pct:    60
+  per_position_cap_pct: 20
+
+  drawdown:
+    daily_pct:         3.0
+    weekly_pct:        10.0
+    total_pct:         30.0
+
+  volatility:
+    soft_multiple:     2.5
+    hard_multiple:     4.0
+    median_window_days: 30
+
+  correlation:
+    threshold:         0.75
+    reduction_factor:  0.5
+    rolling_window_hours: 24
+
+  funding_spike:
+    delta_threshold:   0.001
+    pause_intervals:   2
+
+stops:
+  atr_period:          14
+  atr_mult_stop:       2.0
+  atr_mult_take:       3.0
+  trailing_trigger:    1.5
+  trailing_distance:   1.0
+  time_stop_hours:     4
+  partial_take_frac:   0.5
+
+execution:
+  default_style:       maker
+  max_slippage_bps:    15
+  iceberg_slices:      4
+  twap_duration_min:   10
+  post_only_retry_cnt: 3
+
+alerts:
+  telegram:
+    enabled:           true
+    chat_id:           null
+  thresholds:
+    position_notional_usd: 100
+    pnl_day_usd:           20
+    error_rate:            0.1
+
+web:
+  host:                127.0.0.1
+  port:                8787
+  auth_required:       false
+
+storage:
+  db_path:             perp_lab.db
+  wal_mode:            true
+  snapshot_interval_s: 60
