@@ -10,7 +10,6 @@ services:
       - ./config:/app/config
       - ./logs:/app/logs
       - trader_db:/app/db
-      - ./perp_lab_scalp.db:/app/perp_lab_scalp.db
     environment:
       - HYPERLIQUID_PRIVATE_KEY=${HYPERLIQUID_PRIVATE_KEY:-}
       - HYPERLIQUID_WALLET_ADDRESS=${HYPERLIQUID_WALLET_ADDRESS:-}
@@ -40,12 +39,12 @@ services:
     restart: unless-stopped
     volumes:
       - ./research/data/ticks:/data/ticks:ro
-      - ./perp_lab_scalp.db:/data/perp_lab_scalp.db:ro
+      - trader_db:/data/db:ro
       - ./backups:/backups
     command: >
       sh -c "while true; do
         ts=$$(date +%Y%m%d_%H%M%S);
-        tar -czf /backups/snapshot_$$ts.tar.gz -C /data ticks perp_lab_scalp.db 2>/dev/null || true;
+        tar -czf /backups/snapshot_$$ts.tar.gz -C /data ticks db 2>/dev/null || true;
         find /backups -name 'snapshot_*.tar.gz' -mtime +7 -delete;
         echo \"[BACKUP] $$ts done\";
         sleep 21600;

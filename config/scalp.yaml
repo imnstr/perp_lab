@@ -109,6 +109,6 @@ web:
   auth_required:       false
 
 storage:
-  db_path:             perp_lab_scalp.db
+  db_path:             db/perp_lab_scalp.db    # внутри Docker: /app/db/… (named volume trader_db)
   wal_mode:            true
   snapshot_interval_s: 30        # чаще snapshot на скальпе

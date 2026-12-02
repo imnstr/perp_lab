@@ -21,7 +21,7 @@ COPY config/ ./config/
 
 # Runtime dirs
 RUN mkdir -p logs data/history config_history backtest_results \
-    research/data/ticks backups
+    research/data/ticks backups db
 
 ENV PYTHONUNBUFFERED=1
 ENV TZ=UTC

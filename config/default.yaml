@@ -101,6 +101,6 @@ web:
   auth_required:       false
 
 storage:
-  db_path:             perp_lab.db
+  db_path:             db/perp_lab.db    # внутри Docker: /app/db/… (named volume trader_db)
   wal_mode:            true
   snapshot_interval_s: 60
