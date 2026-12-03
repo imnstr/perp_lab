@@ -1,0 +1,4 @@
+CONTAINER ID   NAME                 CPU %     MEM USAGE / LIMIT     MEM %     NET I/O           BLOCK I/O        PIDS
+daaa875d7270   perp_lab_collector   1.35%     208MiB / 23.37GiB     0.87%     1.33GB / 104MB    0B / 508MB       25
+bfbb9c844d3d   perp_lab_trader      1.37%     124.6MiB / 23.37GiB   0.52%     1.11GB / 94.9MB   201kB / 1.73GB   27
+bdb19ff8de93   perp_lab_backup      0.00%     4.258MiB / 23.37GiB   0.02%     33.5kB / 126B     1.14MB / 127MB   2

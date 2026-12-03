@@ -1,0 +1,4 @@
+NAME                 IMAGE             COMMAND                  SERVICE     CREATED        STATUS        PORTS
+perp_lab_backup      alpine:latest     "sh -c 'while true; …"   backup      23 hours ago   Up 23 hours   
+perp_lab_collector   perp_lab:latest   "python -m research.…"   collector   23 hours ago   Up 23 hours   
+perp_lab_trader      perp_lab:latest   "python -m src.main …"   trader      23 hours ago   Up 23 hours   0.0.0.0:8787->8787/tcp, [::]:8787->8787/tcp
