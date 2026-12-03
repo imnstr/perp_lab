@@ -277,7 +277,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] E2 — loader.py: dedup by tid, 1-min panel with trades+book+ctx+bbo
 - [x] E3 — microstructure: tfi (5/15/60), cvd_imb, flow_z, intensity, aggressor_runlen, imb_tw
 - [x] E4 — derivatives features (OI chg 15/60, funding chg, premium z, oi×mom)
-- [ ] E5 — research/features/price.py (7 features)
+- [x] E5 — price features (mom, bipower, eff, jump_share, vwap_dev, beta-residual, xs_rank)
 - [ ] E6 — research/models/train.py (CV + ridge + lightgbm)
 - [ ] E7 — research/models/inference.py
 - [ ] E8 — research/README_FEATURES.md
