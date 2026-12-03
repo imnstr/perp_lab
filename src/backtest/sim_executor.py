@@ -115,3 +115,10 @@ class SimExecutor(ExchangeAdapter):
             return
         async for m in self.data_source.stream_funding(symbol):
             yield m
+
+    async def stream_ctx(self, symbol: str) -> AsyncIterator[dict]:
+        if self.data_source is None:
+            if False: yield {}
+            return
+        async for m in self.data_source.stream_ctx(symbol):
+            yield m
