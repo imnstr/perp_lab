@@ -32,12 +32,12 @@ signals:
     pair_zscore:  false       # ОТКЛЮЧЁН 2026-12-03: spurious non-stationary → всегда short
   weights:
     trend:        0.20
-    cvd_div:      0.30        # повысили — pivot-based надёжный
+    cvd_div:      0.30        # pivot-based надёжный
     funding:      0.0
     liq_hunt:     0.0
-    book_imb:     0.25
+    book_imb:     0.20        # A1 (Fable): revert 0.25→0.20, IC на 15-60m нулевая или отрицательная
     corr_break:   0.25
-    pair_zscore:  0.0         # weight 0 на всякий случай
+    pair_zscore:  0.0
   threshold_entry: 0.25
 
 # на коротких таймфреймах ADX менее чувствителен — снижаем планку
