@@ -140,6 +140,7 @@ async def _trades_pump(adapter, market_state: MarketState, symbol: str):
             for t in _extract_trades(msg):
                 market_state.ingest_trade(
                     symbol, t["ts"], t["price"], t["size"], t["side"],
+                    tid=t.get("tid"),
                 )
     except asyncio.CancelledError:
         raise
@@ -214,6 +215,7 @@ def _extract_trades(msg) -> list[dict]:
                 "price": float(t["px"]),
                 "size":  float(t["sz"]),
                 "side":  side,
+                "tid":   t.get("tid"),  # A3: для dedup в market_state
             })
         except (KeyError, ValueError, TypeError):
             continue

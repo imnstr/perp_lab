@@ -251,7 +251,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 ### A. Code bug fixes
 - [x] A1 — revert book_imb weight 0.25 → 0.20
 - [x] A2 — sizing floor logging (composite.py:66-84)
-- [ ] A3 — dedup trades by tid (cvd.py + candles.py)
+- [x] A3 — dedup trades by tid in market_state.ingest_trade (ring buffer 10k per symbol)
 - [ ] A4 — bbo channel subscription in collector
 - [ ] A5 — ATR timeframe from config (composite.py:151)
 - [ ] A6 — cvd_div emit cooldown

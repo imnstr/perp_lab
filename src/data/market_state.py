@@ -36,6 +36,11 @@ class MarketState:
         self._regime:    dict[str, str]   = {s: "chop" for s in symbols}
         self._last_trade_ts: dict[str, float] = {s: 0.0 for s in symbols}
 
+        # A3 (Fable): dedup trades by tid. Fable насчитал 2127 duplicate tid rows
+        # после WS reconnect, до 1006s stale. Ring buffer последних 10k tid per symbol.
+        self._seen_tids: dict[str, deque[int]] = {s: deque(maxlen=10_000) for s in symbols}
+        self._seen_tids_set: dict[str, set[int]] = {s: set() for s in symbols}
+
         # realized vol tracker — deque последних N часовых стандартных отклонений
         self._vol_median_window_days = vol_median_window_days
         self._hourly_vols: dict[str, deque[float]] = {
@@ -44,8 +49,21 @@ class MarketState:
 
     # ─── ingest ──────────────────────────────────────────────────────────
 
-    def ingest_trade(self, symbol: str, ts: float, price: float, size: float, side: str):
-        """side: 'buy' (market buy, aggressor hits ask) | 'sell' (aggressor hits bid)."""
+    def ingest_trade(self, symbol: str, ts: float, price: float, size: float, side: str,
+                     tid: int | None = None):
+        """side: 'buy' (market buy, aggressor hits ask) | 'sell' (aggressor hits bid).
+        tid: optional trade id — если передан, дубликаты (повторы при WS reconnect)
+        пропускаются. A3 fix (Fable: 2127 stale dupes в parquet)."""
+        if tid is not None and tid != 0:
+            seen_set = self._seen_tids_set[symbol]
+            if tid in seen_set:
+                return  # duplicate — skip
+            seen_q = self._seen_tids[symbol]
+            # Если deque переполнен — удалить старый tid из set
+            if len(seen_q) == seen_q.maxlen:
+                seen_set.discard(seen_q[0])
+            seen_q.append(tid)
+            seen_set.add(tid)
         self.candles_store.add_tick(symbol, ts, price, size)
         self.cvd_store.add_trade(symbol, ts, price, size, side)
         self._last_trade_ts[symbol] = ts
