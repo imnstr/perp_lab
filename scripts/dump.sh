@@ -2,11 +2,10 @@
 # Полный дамп состояния VPS в ветку data-dumps.
 # Usage на VPS:   bash scripts/dump.sh
 
-set -u  # не -e чтобы не падать на пустых БД
+set -u
 
 cd "$(dirname "$0")/.."
 
-# ── git: отдельная ветка для дампов
 git fetch origin data-dumps 2>/dev/null && git checkout data-dumps 2>/dev/null \
     || git checkout --orphan data-dumps 2>/dev/null \
     || git checkout data-dumps
@@ -23,22 +22,45 @@ docker compose logs --no-color trader    > "$DUMP/logs/trader.log"    2>&1
 docker compose logs --no-color collector > "$DUMP/logs/collector.log" 2>&1
 docker compose logs --no-color backup    > "$DUMP/logs/backup.log"    2>&1
 
-# ── 2. БД + CSV экспорты
-echo "[DUMP] db..."
-docker compose exec -T trader sh -c \
-    'sqlite3 /app/db/perp_lab_scalp.db ".backup /tmp/dump.db" && cat /tmp/dump.db' \
-    > "$DUMP/db/perp_lab_scalp.db" 2>/dev/null
+# ── 2. БД через python+sqlite3 (sqlite3 CLI отсутствует в python:slim)
+echo "[DUMP] db (via python sqlite3)..."
+docker compose exec -T trader python3 <<'PY' > "$DUMP/db/_run.log" 2>&1
+import sqlite3, shutil, csv, sys, os
+SRC = "/app/db/perp_lab_scalp.db"
+OUT = "/app/db/_dump"
+os.makedirs(OUT, exist_ok=True)
 
-for TBL in trades state_snapshots positions signals_history; do
-    docker compose exec -T trader sqlite3 -header -csv /app/db/perp_lab_scalp.db \
-        "SELECT * FROM $TBL ORDER BY rowid" > "$DUMP/db/${TBL}.csv" 2>/dev/null
-done
+# Full DB copy via .backup API (safe on open DB)
+dst = sqlite3.connect(f"{OUT}/perp_lab_scalp.db")
+src = sqlite3.connect(SRC); src.backup(dst); dst.close(); src.close()
+print("[DB] backup done")
 
-docker compose exec -T trader sqlite3 -header -csv /app/db/perp_lab_scalp.db \
-    "SELECT symbol, round(sum(realized_pnl_usd),4) pnl, count(*) trades,
-            round(100.0*sum(case when realized_pnl_usd>0 then 1 else 0 end)/count(*),1) win_rate
-     FROM trades WHERE action='close' GROUP BY symbol" \
-    > "$DUMP/db/pnl_summary.csv" 2>/dev/null
+# CSV exports
+src = sqlite3.connect(SRC); src.row_factory = sqlite3.Row; c = src.cursor()
+for tbl in ("trades", "state_snapshots", "positions", "signals_history"):
+    rows = list(c.execute(f"SELECT * FROM {tbl}"))
+    with open(f"{OUT}/{tbl}.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        if rows:
+            w.writerow(rows[0].keys())
+            for r in rows: w.writerow([r[k] for k in r.keys()])
+    print(f"[CSV] {tbl}: {len(rows)} rows")
+
+# PnL summary
+rows = list(c.execute("""
+    SELECT symbol, ROUND(SUM(realized_pnl_usd),4) pnl, COUNT(*) trades,
+           ROUND(100.0 * SUM(CASE WHEN realized_pnl_usd > 0 THEN 1 ELSE 0 END)/COUNT(*),1) win_rate
+    FROM trades WHERE action='close' GROUP BY symbol ORDER BY pnl
+"""))
+with open(f"{OUT}/pnl_summary.csv", "w", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(["symbol","pnl","trades","win_rate"])
+    for r in rows: w.writerow(list(r))
+print(f"[CSV] pnl_summary: {len(rows)} symbols")
+PY
+
+# копируем обратно наружу
+docker compose cp trader:/app/db/_dump/. "$DUMP/db/" 2>&1 | tail -3
 
 # ── 3. Parquet
 echo "[DUMP] parquet..."
@@ -56,7 +78,7 @@ uptime                                     > "$DUMP/sys/uptime.txt" 2>&1
 docker compose config                      > "$DUMP/sys/compose_config.yml" 2>&1
 cat .env 2>/dev/null | sed 's/=.*/=***REDACTED***/' > "$DUMP/sys/env_sanitized.txt" 2>&1
 
-# ── 5. Файлы >95MB чистим
+# ── 5. Oversize cleanup
 echo "[DUMP] oversize check..."
 find "$DUMP" -type f -size +95M -print -exec rm {} \; > "$DUMP/_OVERSIZE_REMOVED.txt" 2>&1
 
@@ -64,9 +86,9 @@ find "$DUMP" -type f -size +95M -print -exec rm {} \; > "$DUMP/_OVERSIZE_REMOVED
 du -sh "$DUMP"/*      > "$DUMP/_MANIFEST.txt" 2>&1
 find "$DUMP" -maxdepth 3 -printf '%P\n' | sort >> "$DUMP/_MANIFEST.txt"
 
-# ── 7. Git push
+# ── 7. Git — force-add чтобы обойти .gitignore main ветки
 echo "[DUMP] git push..."
-git add dumps/
+git add -f "$DUMP"
 git commit -m "dump $TS" --allow-empty 2>&1 | tail -3
 git push -u origin data-dumps 2>&1 | tail -5
 
