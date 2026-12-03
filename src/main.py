@@ -182,9 +182,16 @@ async def _funding_pump(adapter, market_state: MarketState, symbol: str):
 async def _ctx_pump(adapter, market_state: MarketState, symbol: str):
     """C3 (Fable): activeAssetCtx → ctx_store для OI/funding/premium сигналов."""
     if not hasattr(adapter, "stream_ctx"):
+        log.warning(f"[ctx_pump] {symbol}: adapter missing stream_ctx — skip")
         return
+    log.info(f"[ctx_pump] {symbol}: subscribing activeAssetCtx")
+    n_recv = 0
+    n_ingest = 0
     try:
         async for msg in adapter.stream_ctx(symbol):
+            n_recv += 1
+            if n_recv <= 3:
+                log.info(f"[ctx_pump] {symbol}: msg #{n_recv} channel={msg.get('channel') if isinstance(msg, dict) else type(msg).__name__}")
             if not isinstance(msg, dict) or msg.get("channel") != "activeAssetCtx":
                 continue
             data = msg.get("data")
@@ -201,12 +208,16 @@ async def _ctx_pump(adapter, market_state: MarketState, symbol: str):
                                          mark_px=mark, oracle_px=oracle,
                                          funding=funding, open_interest=oi,
                                          premium=premium)
-            except (KeyError, ValueError, TypeError):
+                n_ingest += 1
+                if n_ingest in (1, 10, 100) or n_ingest % 500 == 0:
+                    log.info(f"[ctx_pump] {symbol}: ingested {n_ingest} ctx events (last oi={oi})")
+            except (KeyError, ValueError, TypeError) as pe:
+                log.warning(f"[ctx_pump] {symbol}: parse error {pe} on ctx={ctx}")
                 continue
     except asyncio.CancelledError:
         raise
     except Exception as e:
-        log.warning(f"[WS] ctx {symbol} crashed: {e}")
+        log.warning(f"[ctx_pump] {symbol} crashed: {e}")
 
 
 async def _liquidations_pump(adapter, market_state: MarketState, symbol: str):
