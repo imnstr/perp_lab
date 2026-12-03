@@ -255,7 +255,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] A4 — bbo channel subscription in collector (L1 updates → bbo_SYM_*.parquet)
 - [x] A5 — ATR timeframe from config (atr_timeframe field, scalp=15m, default=1h)
 - [x] A6 — cvd_div emit cooldown (per-symbol state, recency pick between bull/bear)
-- [ ] A7 — sim_executor maker fee sign fix
+- [x] A7 — sim_executor maker on reference price (removed sign bug that penalized sells)
 - [ ] A8 — trailing stop + fixed take semantics clarification
 - [ ] A9 — warmup CVD cleanup (don't contaminate real-trade CVD)
 

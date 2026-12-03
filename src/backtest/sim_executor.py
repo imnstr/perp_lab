@@ -41,21 +41,22 @@ class SimExecutor(ExchangeAdapter):
         return f"sim-{self._next_id}"
 
     def _fill_price(self, symbol: str, side: str, size: float, post_only: bool) -> float:
+        """A7 (Fable fix): maker fill на reference price (нет slip), taker — через slip model.
+        Старая реализация давала sell'у штраф 0.3 bps из-за sign-типа формулы."""
         price = self.market_state.last_price(symbol) or self.market_state.mid(symbol)
         if price is None or price <= 0:
             raise RuntimeError(f"sim: no reference price for {symbol}")
+        if post_only:
+            # Maker fills at reference (midprice-equivalent). Fee всё равно платится отдельно.
+            return price
         notional = size * price
         bids_notional, asks_notional = self.market_state.depth(symbol, 20)
         depth = asks_notional if side == "buy" else bids_notional
         if depth <= 0:
-            depth = notional * 10  # консервативный default если книга не инжектирована
+            depth = notional * 10
         slip_bps = self.sim.base_slip_bps + self.sim.k_slip * (notional / depth)
         slip_bps = min(slip_bps, 200.0)  # cap 2%
         sign = +1 if side == "buy" else -1
-        if post_only:
-            # мейкер получает лучшую цену внутри спреда — симулируем -0.3 bps improvement
-            # (не rebate, маленький бонус от постановки лимита)
-            slip_bps = -0.3 * sign
         return price * (1 + sign * slip_bps / 10_000)
 
     async def place_order(
