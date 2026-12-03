@@ -124,6 +124,8 @@ All from public endpoints, no keys. Scripts: `scripts/ledger_probe.py`.
 | rate budget: weight 2 per call, 1200 weight/min per IP (docs) | 4,000 calls at 4/s (480 weight/min): 0 errors, 0 HTTP 429 |
 | leaderboard file (frontend endpoint, undocumented) | 47,348 accounts, 17.5k qualify as seeds |
 | in-process run next to the trader, 2.5/s | 604 polls in 245 s, 0 errors, 0 HTTP 429, 361 extra addresses found from the trade feed |
+| cold-start sweep next to the trader, 7/s (830 weight/min) | 5,378 polls in 13.4 min, 0 errors, 0 HTTP 429 |
+| map after 12.5 min of that sweep (5,136 polls) | sees BTC 33%/39%, ETH 40%/43%, SOL 35%/35%, HYPE 39%/32% of open interest; $16.4M within 2% and $83.9M within 5% of a level |
 
 **Two things a naive map gets wrong** (both handled, `src/data/position_ledger.py`)
 
@@ -155,8 +157,10 @@ nearby long levels had already been swept. Treat as an order of magnitude.
 Who holds the levels: accounts under $100k hold 0.1–2.3% of open interest but
 $40.6M of the $58M sitting within 5% of a level; accounts above $1M hold none.
 The richest accounts give coverage, the small active ones give the map. Seeding
-is ordered by account value plus day volume for that reason, and addresses seen
-trading live jump the queue.
+is ordered by max(account value, day volume) for that reason, and addresses
+seen trading live jump the queue. On the 4,000 crawled accounts the first 5,000
+seeds in that order contain 97% of the USD found within 5% of a level; ordered
+by value alone, 30%.
 
 **What this means.** At this snapshot a material BTC event needs roughly a 2%
 fast move; on the small alts nothing was visible at all. Expect the signal to be
@@ -171,7 +175,7 @@ days of recording replace this single snapshot with a distribution.
 trades feed (users) ─┐
 leaderboard file ────┼─► LedgerPoller ──► PositionLedger ──► LiqMap.decide() ──► combiner (paper trades)
 clearinghouseState ──┘   budgeted REST     levels, fuel,      exhaustion /   └─► LiqMapShadow (evidence)
-                         2.5 req/s         crossings          ignition           events + markouts + snapshots
+                         4 req/s (7 cold)  crossings          ignition           events + markouts + snapshots
 ```
 
 | file | role |
@@ -182,7 +186,7 @@ clearinghouseState ──┘   budgeted REST     levels, fuel,      exhaustion /
 | `src/strategy/liqmap_shadow.py` | one virtual trade per event, signed markouts at 1/5/15/30/60 min, feature snapshot every 30 s |
 | `src/backtest/liqmap_study.py` | evidence report + replay of `decide()` over recorded snapshots + control + kill-criteria verdict |
 | `scripts/ledger_probe.py` | one-shot map printout |
-| `tests/test_liq_map.py` | 37 tests, stdlib `unittest` |
+| `tests/test_liq_map.py` | 39 tests, stdlib `unittest` |
 
 **Exhaustion (traded).** For the swept side, all of:
 
@@ -263,8 +267,9 @@ clustered in 15-minute buckets (one market-wide flush = one observation).
 K5 uses every displacement (hundreds a day) sorted by what the ledger said at
 that moment, so it matures weeks before K3 and is the earliest real read.
 
-Operational stops, same day: repeated `[ledger] HTTP 429` at 2.5 req/s (lower
-`rate_per_s`; if still throttled at 1.0 the approach does not fit this IP);
+Operational stops, same day: repeated `[ledger] HTTP 429` (lower
+`sweep_rate_per_s`, then `rate_per_s`; if still throttled at 1.0 the approach
+does not fit this IP);
 refuted crossings above half of all resolved crossings (the level model is
 wrong, burnt is not trustworthy).
 
@@ -316,7 +321,7 @@ completely, not that nobody knows.
    Paper PnL is not the evidence for this signal — the shadow book is.
 7. **Dependencies.** The leaderboard file is undocumented (if it goes, discovery
    continues from the trade feed, slower). The REST budget is per IP and shared
-   with the trader's boot prefetch and anything else on the host.
+   with the trader's boot prefetch and anything else on the host (§11).
 8. **Storage.** Snapshots add ~8 MB/day to the trader DB (21-day retention,
    `snapshot_retention_days`).
 
@@ -338,7 +343,52 @@ completely, not that nobody knows.
 
 ---
 
-## 11. Run instructions (VPS)
+## 11. Request budget, and why there is no proxy pool
+
+The venue's limit is 1200 weight per minute per IP; `clearinghouseState` costs
+2, so one host can make 10 of these calls per second.
+
+| phase | rate | share of the budget | what it buys |
+|---|---|---|---|
+| cold start (never-polled accounts queued) | 7 req/s | 70% | usable map in ~12 min, full sweep in ~45 min, once |
+| steady state | 4 req/s | 40% | measured refresh demand is 1.2 req/s for the 4,000 crawled accounts (0.12 for the 2,500 richest, 1.09 for the 1,500 most active); estimate for all seeds 1.5–3 req/s |
+
+The "two-hour refresh cycle" of the first version was the cold-start sweep at
+2.5 req/s, not the refresh of the map: positions within 2% of their level are
+re-polled every 15–60 s in either version. Ordering the seeds by activity and
+using the idle 45% of the budget during the sweep brought the usable map from
+~2 h to ~12 min on one IP.
+
+Spreading the poller over rotating proxy exits so that the venue counts one
+client as ten, and switching exit on HTTP 429, was proposed and **not built**:
+
+- It is not needed. Steady demand is a fraction of one IP's budget, and the
+  cold start is a one-off 12–45 minutes.
+- Its purpose is to exceed the per-client limit and to keep going after the
+  venue says slow down. The poller does the opposite on a 429: it pauses and
+  halves its rate. The documentation names no penalty for the first and does not
+  mention multiple IPs at all, so this is a judgement about what the limit is
+  for, not a cited rule.
+- It adds a metered third party to the data path of a trading signal. Response
+  bodies averaged 0.8–1.4 KB in the crawl; with headers, 20 req/s is in the
+  order of 3 GB a day through the proxies.
+
+If the single-IP budget ever becomes the binding constraint, the venue's own
+route is a non-validating node with `--serve-info`: it answers
+`clearinghouseState` (and a `liquidatable` request) locally without the public
+limits. Stated requirements: 16 vCPU, 128 GB RAM, 500 GB SSD — a different
+class of machine from the current VPS, so only worth it if K3 passes.
+
+Related, not done: the trader opens one WebSocket per subscription (24) and the
+collector 8 more, against a documented maximum of 10 connections per IP (14
+were accepted in a test on 2026-12-04, so it is not enforced today). The fix is
+to multiplex all subscriptions over one connection — the limit on subscriptions
+is 1000 per IP — not to add IPs. It rewrites the working feed path in
+`src/exchanges/hyperliquid.py`, so it is left as a separate change.
+
+---
+
+## 12. Run instructions (VPS)
 
 ```bash
 cd ~/perp_lab
@@ -352,7 +402,7 @@ git status --short                 # if config/scalp.yaml is modified: git stash
 git pull --ff-only origin main
 git log -3 --oneline
 
-# 2. tests inside the image (37 tests, ~1 s)
+# 2. tests inside the image (39 tests, ~1 s)
 docker compose build trader
 docker compose run --rm --no-deps -v "$PWD/tests:/app/tests" trader \
     python -m unittest tests.test_liq_map
@@ -368,14 +418,16 @@ What the log must show:
 
 | when | line | if not |
 |---|---|---|
-| right after warmup | `[ledger] poller started: rate=2.5/s (~300 weight/min of 1200)` | `liq_map.enabled` is false or old image |
+| right after warmup | `[ledger] poller started: steady 4.0/s (480 weight/min), cold-start sweep 7.0/s (840 weight/min) of 1200 per IP, restored accounts=0` | `liq_map.enabled` is false or old image |
 | +10 s | `[ledger] leaderboard seed: ~17500 accounts … unpolled queue=…` | `leaderboard seed failed` → runs on trade-feed discovery only, coverage builds over days instead of hours |
-| every 5 min | `[ledger] polls/min=150 (weight 300/1200) accounts=… unpolled=… 429=0 … OI coverage L/S BTC:27%/35% …` | `429` growing → set `liq_map.rate_per_s: 1.5` |
+| every 5 min, cold start | `[ledger] sweep 7.0/s eta=34.2min polls/min=417 (weight 834/1200) accounts=3696 with_pos=1179 unpolled=14371 discovered=710 429=0 err=0 \| crossings pending=0 confirmed=0 refuted=0 \| events=0 \| OI coverage L/S BTC:31%/38% ETH:40%/42% …` | `429` growing → set `liq_map.sweep_rate_per_s: 5` |
+| every 5 min, afterwards | same line starting `[ledger] steady 4.0/s polls/min=…` | `429` growing → set `liq_map.rate_per_s: 2.5` |
 | on an event | `[liqmap] EVENT #1 BTC exhaustion LONG px0=… burnt=$… left=$…` | none for days is expected in quiet markets |
 
-`unpolled` falls to ~0 in 2–5 hours; coverage should then sit above 30% on the
-majors. State survives restarts (`db/ledger_state.json` in the `trader_db`
-volume).
+Timing of a cold start (measured, one IP): coverage above 30% on the four majors
+and most of the near-level map after ~12 minutes; `unpolled` near 0 after ~45
+minutes. This happens once: state survives restarts (`db/ledger_state.json` in
+the `trader_db` volume) and a restart resumes in seconds.
 
 ```bash
 # map and status as JSON
@@ -399,4 +451,4 @@ Switches (`config/scalp.yaml`; the `signals` ones hot-reload from the web UI):
 |---|---|
 | keep recording, stop paper-trading it | `signals.weights.liq_map: 0.0` |
 | stop everything (poller included) | `liq_map.enabled: false`, restart trader |
-| lower REST use | `liq_map.rate_per_s` (restart) |
+| lower REST use | `liq_map.rate_per_s`, `liq_map.sweep_rate_per_s` (restart) |
