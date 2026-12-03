@@ -73,6 +73,11 @@ class HyperliquidAdapter(ExchangeAdapter):
             yield {}
         return
 
+    async def stream_ctx(self, symbol: str) -> AsyncIterator[dict]:
+        """C3 (Fable): activeAssetCtx stream — mark/oracle/funding/openInterest."""
+        async for raw in self._subscribe({"type": "activeAssetCtx", "coin": symbol}):
+            yield raw
+
     async def stream_funding(self, symbol: str) -> AsyncIterator[dict]:
         while True:
             await asyncio.sleep(3600)

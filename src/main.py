@@ -55,6 +55,7 @@ from .signals.liq_hunt   import LiquidationHunt
 from .signals.book_imb   import BookImbalance
 from .signals.corr_break import CorrelationBreak
 from .signals.pair_zscore import PairZScore
+from .signals.oi_change   import OiChange
 from .signals.combiner   import Combiner
 from .risk              import Sizer, RiskGates
 from .execution.router  import ExecutionRouter
@@ -85,6 +86,7 @@ def build(mode: str, config_path: str = "config/default.yaml"):
         BookImbalance(),
         CorrelationBreak(leader=cfg.symbols[0] if cfg.symbols else "BTC"),
         PairZScore(leader=cfg.symbols[0] if cfg.symbols else "BTC"),
+        OiChange(),   # C1 (Fable): IC=-0.219 only signal survived multi-testing
     ]
     combiner = Combiner(signals, cfg.signals.weights, cfg.signals.enabled, cfg.signals.threshold_entry)
     sizer    = Sizer(cfg.risk.base_size_pct, cfg.risk.kelly_fraction)
@@ -175,6 +177,36 @@ async def _funding_pump(adapter, market_state: MarketState, symbol: str):
         raise
     except Exception as e:
         print(f"[WS] funding {symbol} crashed: {e}")
+
+
+async def _ctx_pump(adapter, market_state: MarketState, symbol: str):
+    """C3 (Fable): activeAssetCtx → ctx_store для OI/funding/premium сигналов."""
+    if not hasattr(adapter, "stream_ctx"):
+        return
+    try:
+        async for msg in adapter.stream_ctx(symbol):
+            if not isinstance(msg, dict) or msg.get("channel") != "activeAssetCtx":
+                continue
+            data = msg.get("data")
+            if not isinstance(data, dict):
+                continue
+            ctx = data.get("ctx") or data
+            try:
+                mark = float(ctx.get("markPx", 0)) if ctx.get("markPx") else None
+                oracle = float(ctx.get("oraclePx", 0)) if ctx.get("oraclePx") else None
+                funding = float(ctx.get("funding", 0)) if ctx.get("funding") else 0.0
+                oi = float(ctx.get("openInterest", 0)) if ctx.get("openInterest") else 0.0
+                premium = ((mark - oracle) / oracle) if (mark and oracle) else None
+                market_state.ingest_ctx(symbol,
+                                         mark_px=mark, oracle_px=oracle,
+                                         funding=funding, open_interest=oi,
+                                         premium=premium)
+            except (KeyError, ValueError, TypeError):
+                continue
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning(f"[WS] ctx {symbol} crashed: {e}")
 
 
 async def _liquidations_pump(adapter, market_state: MarketState, symbol: str):
@@ -393,6 +425,7 @@ async def run_live(args):
             asyncio.create_task(_trades_pump(adapter, market_state, sym)),
             asyncio.create_task(_book_pump(adapter, market_state, sym)),
             asyncio.create_task(_funding_pump(adapter, market_state, sym)),
+            asyncio.create_task(_ctx_pump(adapter, market_state, sym)),
             asyncio.create_task(_liquidations_pump(adapter, market_state, sym)),
         ]
 

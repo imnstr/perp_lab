@@ -266,8 +266,8 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 ### C. OI change signal
 - [x] C1 — src/signals/oi_change.py (z-score + tanh, threshold |z|>1.0)
 - [x] C2 — src/data/context.py CtxStore + market_state.ingest_ctx / open_interest_series / oi_change_pct
-- [ ] C3 — _ctx_pump in main.py
-- [ ] C4 — enable in config with weight 0.25
+- [x] C3 — _ctx_pump + HyperliquidAdapter.stream_ctx
+- [x] C4 — oi_change enabled (w=0.25), others rebalanced
 
 ### D. Per-signal exit horizons
 - [ ] D1 — read primary signal from trade reason, apply signal-specific time_stop
