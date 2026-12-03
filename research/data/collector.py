@@ -120,16 +120,18 @@ async def collect_symbol(symbol: str):
                   "bid_vol_5", "ask_vol_5", "bid_vol_20", "ask_vol_20",
                   "imb_5", "imb_20"]
     ctx_cols   = ["ts", "mark_px", "oracle_px", "funding", "open_interest", "premium"]
+    bbo_cols   = ["ts", "bid_px", "bid_sz", "ask_px", "ask_sz"]  # A4 (Fable): L1 updates
 
     trade_buf = ParquetBuffer(f"trades_{symbol}", trade_cols)
     book_buf  = ParquetBuffer(f"book_{symbol}",   book_cols)
     ctx_buf   = ParquetBuffer(f"ctx_{symbol}",    ctx_cols)
-    _ALL_BUFFERS.extend([trade_buf, book_buf, ctx_buf])
+    bbo_buf   = ParquetBuffer(f"bbo_{symbol}",    bbo_cols)
+    _ALL_BUFFERS.extend([trade_buf, book_buf, ctx_buf, bbo_buf])
 
     async def flusher():
         while True:
             await asyncio.sleep(5)
-            for b in (trade_buf, book_buf, ctx_buf):
+            for b in (trade_buf, book_buf, ctx_buf, bbo_buf):
                 if b.should_flush():
                     b.flush()
 
@@ -150,7 +152,12 @@ async def collect_symbol(symbol: str):
                     "method": "subscribe",
                     "subscription": {"type": "activeAssetCtx", "coin": symbol},
                 }))
-                print(f"[{symbol}] subscribed trades + l2Book + activeAssetCtx")
+                # A4 (Fable): bbo channel — L1 updates на каждое изменение best bid/ask
+                await ws.send(json.dumps({
+                    "method": "subscribe",
+                    "subscription": {"type": "bbo", "coin": symbol},
+                }))
+                print(f"[{symbol}] subscribed trades + l2Book + activeAssetCtx + bbo")
 
                 async for raw in ws:
                     try:
@@ -220,9 +227,29 @@ async def collect_symbol(symbol: str):
                         except (KeyError, ValueError, TypeError):
                             continue
 
+                    # A4 (Fable): bbo — L1 price/size updates на каждое изменение
+                    # Format: {"channel":"bbo","data":{"coin":"BTC","time":T,"bbo":[{"px":...,"sz":...,"n":...},{"px":...,"sz":...,"n":...}]}}
+                    elif ch == "bbo" and isinstance(data, dict):
+                        bbo = data.get("bbo")
+                        if not isinstance(bbo, list) or len(bbo) != 2:
+                            continue
+                        try:
+                            bid, ask = bbo[0], bbo[1]
+                            if not bid or not ask:
+                                continue
+                            bbo_buf.append({
+                                "ts":    (int(data.get("time", 0)) or int(time.time()*1000)) / 1000,
+                                "bid_px": float(bid["px"]),
+                                "bid_sz": float(bid["sz"]),
+                                "ask_px": float(ask["px"]),
+                                "ask_sz": float(ask["sz"]),
+                            })
+                        except (KeyError, ValueError, TypeError):
+                            continue
+
         except Exception as e:
             print(f"[{symbol}] WS crashed: {e}; reconnect in 3s")
-            for b in (trade_buf, book_buf, ctx_buf):
+            for b in (trade_buf, book_buf, ctx_buf, bbo_buf):
                 b.flush(); b.close()
             await asyncio.sleep(3)
 
