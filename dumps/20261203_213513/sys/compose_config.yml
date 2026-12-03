@@ -1,0 +1,108 @@
+name: perp_lab
+services:
+  backup:
+    restart: unless-stopped
+    container_name: perp_lab_backup
+    command:
+      - sh
+      - -c
+      - |-
+        while true; do
+          ts=$$(date +%Y%m%d_%H%M%S);
+          tar -czf /backups/snapshot_$$ts.tar.gz -C /data ticks db 2>/dev/null || true;
+          find /backups -name 'snapshot_*.tar.gz' -mtime +7 -delete;
+          echo "[BACKUP] $$ts done";
+          sleep 21600;
+        done
+    image: alpine:latest
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: /root/perp_lab/research/data/ticks
+        target: /data/ticks
+        read_only: true
+        bind: {}
+      - type: volume
+        source: trader_db
+        target: /data/db
+        read_only: true
+        volume: {}
+      - type: bind
+        source: /root/perp_lab/backups
+        target: /backups
+        bind: {}
+  collector:
+    restart: unless-stopped
+    container_name: perp_lab_collector
+    command:
+      - python
+      - -m
+      - research.data.collector
+      - --symbols
+      - BTC,ETH,SOL,HYPE,DOGE,AVAX,LINK,SUI
+    environment:
+      PYTHONUNBUFFERED: "1"
+    image: perp_lab:latest
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: /root/perp_lab/research/data/ticks
+        target: /app/research/data/ticks
+        bind: {}
+      - type: bind
+        source: /root/perp_lab/logs
+        target: /app/logs
+        bind: {}
+    depends_on:
+      trader:
+        condition: service_started
+        required: true
+  trader:
+    restart: unless-stopped
+    container_name: perp_lab_trader
+    command:
+      - python
+      - -m
+      - src.main
+      - --mode
+      - paper
+      - --config
+      - config/scalp.yaml
+    environment:
+      HYPERLIQUID_PRIVATE_KEY: ""
+      HYPERLIQUID_WALLET_ADDRESS: ""
+      LOG_LEVEL: INFO
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_CHAT_ID: ""
+    image: perp_lab:latest
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: /root/perp_lab/config
+        target: /app/config
+        bind: {}
+      - type: bind
+        source: /root/perp_lab/logs
+        target: /app/logs
+        bind: {}
+      - type: volume
+        source: trader_db
+        target: /app/db
+        volume: {}
+    build:
+      context: /root/perp_lab
+      dockerfile: Dockerfile
+    ports:
+      - mode: ingress
+        target: 8787
+        published: "8787"
+        protocol: tcp
+networks:
+  default:
+    name: perp_lab_default
+volumes:
+  trader_db:
+    name: perp_lab_trader_db
