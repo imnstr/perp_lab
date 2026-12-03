@@ -31,6 +31,7 @@ signals:
     corr_break:   true
     pair_zscore:  false       # ОТКЛЮЧЁН 2026-12-03: spurious non-stationary → всегда short
     oi_change:    true        # C4 (Fable): IC=-0.219, самый надёжный сигнал
+    liq_map:      true        # V2: forced-flow fade from the public position ledger (research/STRATEGY_V2.md)
   weights:
     trend:        0.15
     cvd_div:      0.25
@@ -40,6 +41,10 @@ signals:
     corr_break:   0.20
     pair_zscore:  0.0
     oi_change:    0.25        # C4: самый сильный edge в выборке — высокий вес
+    # V2: 0.35 is the combiner's hard cap. An event emits 0.75..1.0, so
+    # 0.35 x 0.75 = 0.26 clears threshold_entry on its own. Set to 0.0 to keep
+    # liq_map shadow-only (events + markouts are recorded either way).
+    liq_map:      0.35
   threshold_entry: 0.25
 
 # на коротких таймфреймах ADX менее чувствителен — снижаем планку
@@ -99,6 +104,7 @@ stops:
     trend:        3.0
     pair_zscore:  2.0
     funding:      2.0
+    liq_map:      1.0           # V2: forced-flow overshoot is expected to revert inside 15-60 min
   atr_mult_stop:     1.5         # 1.5×ATR stop
   atr_mult_take:     2.5         # 2.5×ATR фиксированный take (используется если trail не активирован)
   trailing_trigger:  1.0         # trail активируется на 1×ATR прибыли (было 1.2)
@@ -131,3 +137,43 @@ storage:
   db_path:             db/perp_lab_scalp.db    # внутри Docker: /app/db/… (named volume trader_db)
   wal_mode:            true
   snapshot_interval_s: 30        # чаще snapshot на скальпе
+
+
+# ─── V2: public position ledger → liq_map (research/STRATEGY_V2.md) ──────────
+# enabled      starts the ledger poller + shadow book (read-only public REST, no keys).
+#              Whether the signal may open paper positions is signals.enabled/weights above.
+# Thresholds are priors fixed before any outcome data existed. Changing them after
+# looking at markouts invalidates the kill criteria — use
+#   python -m src.backtest.liqmap_study --set key=value   for what-ifs instead.
+liq_map:
+  enabled:              true
+  trade_ignition:       false    # "ride the cascade" leg stays shadow-only (30s loop is too slow for it)
+  # poller budget: clearinghouseState = weight 2 of the 1200/min per-IP REST limit.
+  # 2.5/s = 300 weight/min. The collector container shares this IP but uses WS only.
+  rate_per_s:           2.5
+  joint_beta:           0.8      # co-movement of an account's other cross legs; 0 = venue liquidationPx as is
+  seed_min_account_usd: 10000
+  seed_max_accounts:    20000
+  discover_min_usd:     5000
+  state_path:           db/ledger_state.json   # inside the trader_db volume → survives rebuilds
+  tick_interval_s:      5
+  snapshot_interval_s:  30
+  snapshot_retention_days: 21    # feature rows cost ~8 MB/day in the trader DB
+  # exhaustion (traded): burnt >= max(50k, 15% of median 5m volume), 5m move >= 1.5 sigma toward
+  # the swept side, no new crossing for 20s, and what is left within 100 bps <= 0.5 x burnt
+  sweep_window_s:    300
+  sweep_min_usd:     50000
+  sweep_min_v5:      0.15
+  fuel_band_bps:     100
+  exhaust_ratio:     0.5
+  disp_sigma:        1.5
+  quiet_s:           20
+  # ignition (shadow): crossings in the last 60s and >= 50% of median 5m volume still within 50 bps
+  ignite_band_bps:   50
+  ignite_min_v5:     0.5
+  ignite_disp_sigma: 1.0
+  ignite_recent_s:   60
+  min_coverage:      0.30        # ledger must see >= 30% of open interest on the side it reasons about
+  max_ledger_lag_s:  20
+  hold_s:            180
+  cooldown_s:        900

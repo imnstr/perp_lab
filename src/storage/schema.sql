@@ -63,3 +63,35 @@ CREATE TABLE IF NOT EXISTS events_log (
     module   TEXT NOT NULL,
     message  TEXT NOT NULL
 );
+
+-- liq_map shadow book (research/STRATEGY_V2.md). Evidence tables: they are
+-- written whether or not the signal is allowed to trade.
+CREATE TABLE IF NOT EXISTS liqmap_snapshots (
+    ts      INTEGER NOT NULL,
+    symbol  TEXT    NOT NULL,
+    mark    REAL,
+    mid     REAL,
+    row     TEXT    NOT NULL,        -- JSON feature row (see LiqMap.build_row)
+    PRIMARY KEY (ts, symbol)
+);
+
+CREATE TABLE IF NOT EXISTS liqmap_events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        REAL    NOT NULL,
+    symbol    TEXT    NOT NULL,
+    kind      TEXT    NOT NULL,      -- exhaustion | ignition
+    direction INTEGER NOT NULL,      -- +1 long, -1 short
+    strength  REAL    NOT NULL,
+    px0       REAL    NOT NULL,      -- book mid when the event fired
+    row       TEXT    NOT NULL,      -- JSON feature row at the event
+    r60       REAL,                  -- signed gross markout in bps at +60s ...
+    r300      REAL,
+    r900      REAL,
+    r1800     REAL,
+    r3600     REAL,
+    mfe_bps   REAL,
+    mae_bps   REAL,
+    done      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_liqmap_events_ts ON liqmap_events(ts);

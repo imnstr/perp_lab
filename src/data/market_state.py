@@ -34,6 +34,9 @@ class MarketState:
         self.funding_store     = FundingStore(symbols, funding_window)
         self.liquidation_store = LiquidationStore(symbols, liquidations_retention_s)
         self.ctx_store         = CtxStore(symbols)   # C2 (Fable): derivatives timeseries
+        # Public position ledger (liq_map). None unless cfg.liq_map.enabled —
+        # every consumer must tolerate None.
+        self.position_ledger = None
 
         self._regime:    dict[str, str]   = {s: "chop" for s in symbols}
         self._last_trade_ts: dict[str, float] = {s: 0.0 for s in symbols}
@@ -52,14 +55,16 @@ class MarketState:
     # ─── ingest ──────────────────────────────────────────────────────────
 
     def ingest_trade(self, symbol: str, ts: float, price: float, size: float, side: str,
-                     tid: int | None = None):
+                     tid: int | None = None) -> bool:
         """side: 'buy' (market buy, aggressor hits ask) | 'sell' (aggressor hits bid).
         tid: optional trade id — если передан, дубликаты (повторы при WS reconnect)
-        пропускаются. A3 fix (Fable: 2127 stale dupes в parquet)."""
+        пропускаются. A3 fix (Fable: 2127 stale dupes в parquet).
+        Returns False for a skipped duplicate, True otherwise — downstream
+        consumers of the same print (ledger address discovery) reuse the dedup."""
         if tid is not None and tid != 0:
             seen_set = self._seen_tids_set[symbol]
             if tid in seen_set:
-                return  # duplicate — skip
+                return False  # duplicate — skip
             seen_q = self._seen_tids[symbol]
             # Если deque переполнен — удалить старый tid из set
             if len(seen_q) == seen_q.maxlen:
@@ -69,6 +74,7 @@ class MarketState:
         self.candles_store.add_tick(symbol, ts, price, size)
         self.cvd_store.add_trade(symbol, ts, price, size, side)
         self._last_trade_ts[symbol] = ts
+        return True
 
     def ingest_book_snapshot(self, symbol: str, bids, asks, ts: float | None = None):
         self.orderbook_store.apply_snapshot(symbol, bids, asks, ts)
@@ -87,6 +93,10 @@ class MarketState:
                    premium=None, ts: float | None = None):
         """C2 (Fable): ingest activeAssetCtx event (OI/funding/premium/mark/oracle)."""
         self.ctx_store.add(symbol, mark_px, oracle_px, funding, open_interest, premium, ts)
+        if self.position_ledger is not None and mark_px:
+            # liquidations trigger on mark price: feed every mark so level
+            # crossings are stamped when they happen (scan is throttled inside)
+            self.position_ledger.on_mark(symbol, mark_px, ts if ts is not None else time.time())
 
     def open_interest_series(self, symbol: str, n: int | None = None) -> list[float]:
         """Возвращает временной ряд open_interest."""

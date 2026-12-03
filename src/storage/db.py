@@ -76,6 +76,53 @@ class Database:
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, r)) for r in rows]
 
+    # ─── liq_map shadow book ─────────────────────────────────────────────
+
+    _LIQMAP_EVENT_COLS = frozenset(
+        {"r60", "r300", "r900", "r1800", "r3600", "mfe_bps", "mae_bps", "done"})
+
+    async def liqmap_insert_event(self, ts: float, symbol: str, kind: str, direction: int,
+                                  strength: float, px0: float, row: dict) -> int:
+        cur = await self._conn.execute(
+            "INSERT INTO liqmap_events (ts, symbol, kind, direction, strength, px0, row) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (ts, symbol, kind, direction, strength, px0, json.dumps(row, separators=(",", ":"))),
+        )
+        await self._conn.commit()
+        return cur.lastrowid
+
+    async def liqmap_update_event(self, event_id: int, **cols):
+        cols = {k: v for k, v in cols.items() if k in self._LIQMAP_EVENT_COLS}
+        if not cols:
+            return
+        sets = ",".join(f"{k}=?" for k in cols)
+        await self._conn.execute(
+            f"UPDATE liqmap_events SET {sets} WHERE id=?", (*cols.values(), event_id))
+        await self._conn.commit()
+
+    async def liqmap_insert_snapshots(self, rows: list[tuple]):
+        """rows: (ts, symbol, mark, mid, row_json)."""
+        if not rows:
+            return
+        await self._conn.executemany(
+            "INSERT OR REPLACE INTO liqmap_snapshots (ts, symbol, mark, mid, row) "
+            "VALUES (?,?,?,?,?)", rows)
+        await self._conn.commit()
+
+    async def liqmap_prune_snapshots(self, before_ts: float):
+        await self._conn.execute("DELETE FROM liqmap_snapshots WHERE ts < ?", (int(before_ts),))
+        await self._conn.commit()
+
+    async def liqmap_recent_events(self, limit: int = 50) -> list[dict]:
+        async with self._conn.execute(
+            "SELECT id, ts, symbol, kind, direction, strength, px0, r60, r300, r900, r1800, "
+            "r3600, mfe_bps, mae_bps, done FROM liqmap_events ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ) as cur:
+            rows = await cur.fetchall()
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r)) for r in rows]
+
     async def recent_trades(self, limit: int = 50) -> list[dict]:
         async with self._conn.execute(
             "SELECT * FROM trades ORDER BY id DESC LIMIT ?", (limit,)

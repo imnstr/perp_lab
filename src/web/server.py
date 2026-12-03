@@ -80,6 +80,14 @@ def create_app(context) -> FastAPI:
         await kill_cb(reason="web_kill_switch", pin=pin)
         return {"ok": True}
 
+    @app.get("/api/liqmap")
+    async def liqmap():
+        """Position-ledger health, per-symbol liquidation map row, shadow events."""
+        fn = context.get("liqmap_status")
+        if fn is None:
+            return {"enabled": False}
+        return await fn()
+
     @app.get("/api/trades")
     async def trades(limit: int = 50):
         return await db.recent_trades(limit=limit)

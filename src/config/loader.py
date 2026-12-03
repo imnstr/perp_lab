@@ -124,6 +124,40 @@ class RegimeCfg(BaseModel):
     hurst_window:    int   = 200
 
 
+class LiqMapCfg(BaseModel):
+    """Position ledger + liq_map signal (research/STRATEGY_V2.md).
+    `enabled` starts the ledger poller and the shadow book; whether the signal
+    may TRADE is controlled separately by signals.enabled.liq_map / weights."""
+    enabled:              bool  = False
+    trade_ignition:       bool  = False     # ignition is shadow-only unless set
+    # ledger / poller
+    rate_per_s:           float = 2.5       # clearinghouseState = weight 2 of 1200/min per IP
+    joint_beta:           float = 0.8       # co-movement of other cross legs, 0 = venue liqPx as is
+    seed_min_account_usd: float = 10_000
+    seed_max_accounts:    int   = 20_000
+    discover_min_usd:     float = 5_000     # traded notional before a new address is polled
+    state_path:           str   = "db/ledger_state.json"
+    tick_interval_s:      float = 5.0
+    snapshot_interval_s:  float = 30.0
+    snapshot_retention_days: float = 21.0   # ~8 MB/day of feature rows in the trader DB
+    # decision thresholds — mirror of signals.liq_map.LiqMapParams
+    sweep_window_s:    int   = 300
+    sweep_min_usd:     float = 50_000
+    sweep_min_v5:      float = 0.15
+    fuel_band_bps:     int   = 100
+    exhaust_ratio:     float = 0.5
+    disp_sigma:        float = 1.5
+    quiet_s:           float = 20
+    ignite_band_bps:   int   = 50
+    ignite_min_v5:     float = 0.5
+    ignite_disp_sigma: float = 1.0
+    ignite_recent_s:   float = 60
+    min_coverage:      float = 0.30
+    max_ledger_lag_s:  float = 20
+    hold_s:            float = 180
+    cooldown_s:        float = 900
+
+
 class Config(BaseModel):
     mode:     str
     exchange: ExchangeCfg
@@ -137,6 +171,7 @@ class Config(BaseModel):
     alerts:   AlertsCfg
     web:      WebCfg
     storage:  StorageCfg
+    liq_map:  LiqMapCfg = Field(default_factory=LiqMapCfg)
 
 
 class ConfigLoader:

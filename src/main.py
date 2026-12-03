@@ -56,6 +56,7 @@ from .signals.book_imb   import BookImbalance
 from .signals.corr_break import CorrelationBreak
 from .signals.pair_zscore import PairZScore
 from .signals.oi_change   import OiChange
+from .signals.liq_map     import LiqMap, LiqMapParams
 from .signals.combiner   import Combiner
 from .risk              import Sizer, RiskGates
 from .execution.router  import ExecutionRouter
@@ -75,6 +76,16 @@ def build(mode: str, config_path: str = "config/default.yaml"):
         candle_timeframes=["1m", "5m", "15m", "1h", "4h", "1d"],
     )
 
+    # V2: public position ledger → liq_map. The ledger object exists only when
+    # cfg.liq_map.enabled; the signal is always registered and stays at 0
+    # (reason=no_ledger) without it.
+    if cfg.liq_map.enabled and mode != "backtest":
+        from .data.position_ledger import PositionLedger
+        market_state.position_ledger = PositionLedger(
+            cfg.symbols, joint_beta=cfg.liq_map.joint_beta)
+    liq_map_signal = LiqMap(LiqMapParams.from_obj(cfg.liq_map),
+                            trade_ignition=cfg.liq_map.trade_ignition)
+
     signals = [
         RegimeFilter(cfg.regime.adx_trend_min, cfg.regime.adx_range_max,
                      cfg.regime.hurst_trend_min, cfg.regime.hurst_range_max,
@@ -87,6 +98,7 @@ def build(mode: str, config_path: str = "config/default.yaml"):
         CorrelationBreak(leader=cfg.symbols[0] if cfg.symbols else "BTC"),
         PairZScore(leader=cfg.symbols[0] if cfg.symbols else "BTC"),
         OiChange(),   # C1 (Fable): IC=-0.219 only signal survived multi-testing
+        liq_map_signal,
     ]
     combiner = Combiner(signals, cfg.signals.weights, cfg.signals.enabled, cfg.signals.threshold_entry)
     sizer    = Sizer(cfg.risk.base_size_pct, cfg.risk.kelly_fraction)
@@ -95,6 +107,7 @@ def build(mode: str, config_path: str = "config/default.yaml"):
     loader.subscribe(combiner.on_config_change)
     loader.subscribe(sizer.on_config_change)
     loader.subscribe(gates.on_config_change)
+    loader.subscribe(liq_map_signal.on_config_change)
 
     live_adapter = HyperliquidAdapter(
         endpoint=cfg.exchange.endpoint,
@@ -136,14 +149,22 @@ async def kill_switch(state, adapter, db, alerter, reason: str):
 
 # ─────────────────────────── ws ingestion ───────────────────────────
 
-async def _trades_pump(adapter, market_state: MarketState, symbol: str):
+async def _trades_pump(adapter, market_state: MarketState, symbol: str, on_trade=None):
+    """on_trade(symbol, ts, price, size, side, users) — optional tap for the
+    position-ledger poller (address discovery + forced-fill join). It sees each
+    print once: duplicates are dropped by ingest_trade's tid dedup."""
     try:
         async for msg in adapter.stream_trades(symbol):
             for t in _extract_trades(msg):
-                market_state.ingest_trade(
+                fresh = market_state.ingest_trade(
                     symbol, t["ts"], t["price"], t["size"], t["side"],
                     tid=t.get("tid"),
                 )
+                if on_trade is not None and fresh is not False and t.get("users"):
+                    try:
+                        on_trade(symbol, t["ts"], t["price"], t["size"], t["side"], t["users"])
+                    except Exception as e:
+                        log.warning(f"[WS] trades {symbol} on_trade tap failed: {e}")
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -259,6 +280,7 @@ def _extract_trades(msg) -> list[dict]:
                 "size":  float(t["sz"]),
                 "side":  side,
                 "tid":   t.get("tid"),  # A3: для dedup в market_state
+                "users": t.get("users"),  # [buyer, seller] — public on HL
             })
         except (KeyError, ValueError, TypeError):
             continue
@@ -290,13 +312,23 @@ def register_scheduler_tasks(
     strategy: CompositeStrategy, db: Database, cfg,
     regime_signal: RegimeFilter, latest_signals: dict,
     adapter, mode: str, alerter,
+    liqmap: dict | None = None,
 ):
     symbols = cfg.symbols
+
+    # One lock per symbol around every entry/exit path. evaluate_all (30s),
+    # check_positions (5s) and the liq_map event trigger all reach
+    # strategy.evaluate_symbol / _manage_open_position, which await the DB
+    # between "decide" and "update state" — two tasks interleaving there can
+    # open or close the same position twice. Per-symbol (not global) so a slow
+    # TWAP entry on one symbol never delays a stop on another.
+    sym_locks: dict[str, asyncio.Lock] = {s: asyncio.Lock() for s in symbols}
 
     async def evaluate_all():
         for sym in symbols:
             try:
-                await strategy.evaluate_symbol(sym, market_state)
+                async with sym_locks[sym]:
+                    await strategy.evaluate_symbol(sym, market_state)
             except Exception as e:
                 print(f"[STRAT] {sym} evaluate failed: {e}")
             # cache последнего breakdown для веб-UI
@@ -337,7 +369,12 @@ def register_scheduler_tasks(
         Fable замерил +15.5 bps/trade при переходе с 30s на 5s polling."""
         for sym in list(state.positions.keys()):
             try:
-                await strategy._manage_open_position(sym, market_state)
+                lock = sym_locks.get(sym)
+                if lock is None:      # position restored for a symbol no longer in config
+                    await strategy._manage_open_position(sym, market_state)
+                    continue
+                async with lock:
+                    await strategy._manage_open_position(sym, market_state)
             except Exception as e:
                 print(f"[POS_CHECK] {sym} failed: {e}")
 
@@ -377,6 +414,48 @@ def register_scheduler_tasks(
     sched.add("maintain_regime",300.0, maintain_regime)
     sched.add("cascade_scan",   60.0,  cascade_scan)
     sched.add("reconcile_positions", 300.0, reconcile_positions)
+
+    if liqmap is not None:
+        shadow, poller, lm_signal = liqmap["shadow"], liqmap["poller"], liqmap["signal"]
+
+        async def liqmap_tick():
+            """Advance liq_map, write the shadow book, and act on a fresh event
+            now instead of at the next 30s evaluate_all — a fade decays fast."""
+            fired = await shadow.tick(market_state)
+            for ev in fired:
+                if ev.decision.kind == "ignition" and not lm_signal.trade_ignition:
+                    continue
+                try:
+                    async with sym_locks[ev.symbol]:
+                        await strategy.evaluate_symbol(ev.symbol, market_state)
+                except Exception as e:
+                    log.warning(f"[liqmap] triggered evaluate {ev.symbol} failed: {e}")
+
+        async def ledger_persist():
+            payload = poller.snapshot_payload()          # in-loop: consistent view
+            await asyncio.to_thread(poller.write_payload, payload)
+
+        async def ledger_status():
+            st = poller.stats()
+            cov = []
+            for sym in symbols:
+                row = lm_signal.last_row(sym) or {}
+                cl, cs = row.get("cov_long"), row.get("cov_short")
+                cov.append(f"{sym}:{cl:.0%}/{cs:.0%}" if cl is not None and cs is not None
+                           else f"{sym}:n/a")
+            lg = st["ledger"]
+            log.info(
+                f"[ledger] polls/min={st['polls_per_min']} (weight {st['weight_per_min']}/1200) "
+                f"accounts={lg['accounts']} with_pos={lg['accounts_with_tracked_pos']} "
+                f"unpolled={st['unpolled']} discovered={st['discovered']} "
+                f"429={st['throttled']} err={st['polls_err']} | "
+                f"crossings pending={lg['cross_pending']} confirmed={lg['cross_confirmed']} "
+                f"refuted={lg['cross_refuted']} | events={shadow.n_events} | "
+                f"OI coverage L/S " + " ".join(cov))
+
+        sched.add("liqmap_tick",    float(cfg.liq_map.tick_interval_s), liqmap_tick)
+        sched.add("ledger_persist", 300.0, ledger_persist)
+        sched.add("ledger_status",  300.0, ledger_status)
 
 
 # ─────────────────────────── entrypoints ────────────────────────────
@@ -419,6 +498,45 @@ async def run_live(args):
     async def kill_cb(reason: str, pin: str | None = None):
         await kill_switch(state, adapter, db, alerter, reason)
 
+    # V2: position ledger poller + liq_map shadow book. Started after warmup on
+    # purpose — the candle prefetch above spends most of the per-IP REST budget.
+    liqmap = None
+    poller = None
+    if market_state.position_ledger is not None:
+        from .data.ledger_poller import LedgerPoller
+        from .strategy.liqmap_shadow import LiqMapShadow
+        lm_signal = next(s for s in strategy.combiner.signals if s.name == "liq_map")
+
+        def _mark(sym: str):
+            c = market_state.ctx_store.last(sym)
+            return (c.mark_px if c else None) or market_state.last_price(sym)
+
+        lm = cfg.liq_map
+        poller = LedgerPoller(
+            market_state.position_ledger, cfg.exchange.endpoint, _mark,
+            rate_per_s=lm.rate_per_s,
+            seed_min_account_usd=lm.seed_min_account_usd,
+            seed_max_accounts=lm.seed_max_accounts,
+            discover_min_usd=lm.discover_min_usd,
+            state_path=lm.state_path,
+        )
+        shadow = LiqMapShadow(db, lm_signal, cfg.symbols,
+                              snapshot_interval_s=lm.snapshot_interval_s,
+                              retention_days=lm.snapshot_retention_days)
+        liqmap = {"shadow": shadow, "poller": poller, "signal": lm_signal}
+
+    async def liqmap_status():
+        if liqmap is None:
+            return {"enabled": False}
+        sig = liqmap["signal"]
+        return {
+            "enabled": True,
+            "poller": liqmap["poller"].stats(),
+            "shadow": liqmap["shadow"].status(),
+            "symbols": {s: sig.last_row(s) for s in cfg.symbols},
+            "events": await db.liqmap_recent_events(50),
+        }
+
     app = create_app({
         "state":         state,
         "db":            db,
@@ -427,13 +545,17 @@ async def run_live(args):
         "gates":         strategy.gates,
         "kill_cb":       kill_cb,
         "latest_signals": latest_signals,
+        "liqmap_status": liqmap_status,
     })
 
     # ws feeds per symbol
     feed_tasks: list[asyncio.Task] = []
+    trade_tap = poller.observe_trade if poller is not None else None
+    if poller is not None:
+        feed_tasks.append(asyncio.create_task(poller.run()))
     for sym in cfg.symbols:
         feed_tasks += [
-            asyncio.create_task(_trades_pump(adapter, market_state, sym)),
+            asyncio.create_task(_trades_pump(adapter, market_state, sym, on_trade=trade_tap)),
             asyncio.create_task(_book_pump(adapter, market_state, sym)),
             asyncio.create_task(_funding_pump(adapter, market_state, sym)),
             asyncio.create_task(_ctx_pump(adapter, market_state, sym)),
@@ -446,7 +568,7 @@ async def run_live(args):
     regime_signal = strategy.combiner.signals[0]  # первый в списке — RegimeFilter
     register_scheduler_tasks(
         sched, state, market_state, strategy, db, cfg, regime_signal, latest_signals,
-        adapter=adapter, mode=args.mode, alerter=alerter,
+        adapter=adapter, mode=args.mode, alerter=alerter, liqmap=liqmap,
     )
     await sched.start()
 
@@ -473,6 +595,8 @@ async def run_live(args):
                 await t
             except (asyncio.CancelledError, Exception):
                 pass
+        if poller is not None:
+            await poller.aclose()
         await db.close()
 
 
