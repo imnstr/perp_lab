@@ -303,9 +303,10 @@ class PollerTests(unittest.TestCase):
                 + b"," + row(b"e", b"3000", b"100000") + b"]}")
         rows = parse_leaderboard(blob, 10_000, 10)
         # idle small accounts are dropped; a small account that traded $4M today
-        # qualifies and is ranked by value + 5% of day volume (week volume ignored)
-        self.assertEqual(rows, [("0x" + "c" * 40, 990000.0), ("0x" + "a" * 40, 250000.5),
-                                ("0x" + "d" * 40, 3000.0 + 0.05 * 4_000_000)])
+        # qualifies and outranks idle rich ones: hint = max(value, day volume)
+        # (week volume ignored)
+        self.assertEqual(rows, [("0x" + "d" * 40, 4_000_000.0), ("0x" + "c" * 40, 990000.0),
+                                ("0x" + "a" * 40, 250000.5)])
         self.assertEqual(len(parse_leaderboard(blob, 10_000, 1)), 1)
         self.assertEqual(parse_leaderboard(b"not json at all", 0, 10), [])
 
@@ -323,6 +324,53 @@ class PollerTests(unittest.TestCase):
             self.assertNotIn("0xfar", plan)
             self.assertEqual(plan[1:], ["0x" + f"{4:040x}", "0x" + f"{3:040x}"])
             await p.aclose()
+        asyncio.run(go())
+
+    def test_sweep_rate_only_during_cold_start_and_never_above_the_ip_budget(self):
+        async def go():
+            p = LedgerPoller(PositionLedger(["BTC"]), "http://x", mark_fn=lambda s: None,
+                             rate_per_s=4.0, sweep_rate_per_s=7.0, sweep_grace_s=60.0)
+            now = p.started_ts
+            for i in range(200):
+                p.add_address("0x" + f"{i:040x}", 1.0)
+            self.assertEqual(p.current_rate(now + 5), 4.0)         # grace after boot
+            self.assertEqual(p.current_rate(now + 61), 7.0)        # backlog → sweep
+            p._slow_until = now + 600                              # a 429 happened
+            self.assertEqual(p.current_rate(now + 61), 2.0)
+            p._slow_until = 0.0
+            p._unpolled.clear()                                    # backlog gone → steady
+            self.assertEqual(p.current_rate(now + 61), 4.0)
+            self.assertEqual(p.stats()["sweep_eta_min"], 0.0)
+            # config cannot plan past the per-IP ceiling (10 req/s = 1200 weight/min)
+            q = LedgerPoller(PositionLedger(["BTC"]), "http://x", mark_fn=lambda s: None,
+                             rate_per_s=50.0, sweep_rate_per_s=100.0)
+            self.assertLessEqual(q.sweep_rate_per_s * 120, 1200)
+            self.assertLessEqual(q.rate_per_s * 120, 1200)
+            await p.aclose()
+            await q.aclose()
+        asyncio.run(go())
+
+    def test_state_ranked_by_an_older_formula_forces_a_reseed(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "state.json")
+                p = LedgerPoller(PositionLedger(["BTC"]), "http://x", mark_fn=lambda s: None,
+                                 state_path=path)
+                p._last_seed_ts = time.time()
+                p.save_state()
+                p2 = LedgerPoller(PositionLedger(["BTC"]), "http://x", mark_fn=lambda s: None,
+                                  state_path=path)
+                p2.load_state()
+                self.assertGreater(p2._last_seed_ts, 0.0)          # same version: keep
+                blob = json.load(open(path))
+                blob["seed_v"] = 1
+                json.dump(blob, open(path, "w"))
+                p3 = LedgerPoller(PositionLedger(["BTC"]), "http://x", mark_fn=lambda s: None,
+                                  state_path=path)
+                p3.load_state()
+                self.assertEqual(p3._last_seed_ts, 0.0)            # older ranking: re-seed
+                for x in (p, p2, p3):
+                    await x.aclose()
         asyncio.run(go())
 
     def test_throttle_backoff_escalates_once_per_burst(self):

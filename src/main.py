@@ -444,8 +444,11 @@ def register_scheduler_tasks(
                 cov.append(f"{sym}:{cl:.0%}/{cs:.0%}" if cl is not None and cs is not None
                            else f"{sym}:n/a")
             lg = st["ledger"]
+            sweep = (f"sweep {st['rate_per_s']}/s eta={st['sweep_eta_min']}min"
+                     if st["sweeping"] else f"steady {st['rate_per_s']}/s")
             log.info(
-                f"[ledger] polls/min={st['polls_per_min']} (weight {st['weight_per_min']}/1200) "
+                f"[ledger] {sweep} polls/min={st['polls_per_min']} "
+                f"(weight {st['weight_per_min']}/1200) "
                 f"accounts={lg['accounts']} with_pos={lg['accounts_with_tracked_pos']} "
                 f"unpolled={st['unpolled']} discovered={st['discovered']} "
                 f"429={st['throttled']} err={st['polls_err']} | "
@@ -515,6 +518,7 @@ async def run_live(args):
         poller = LedgerPoller(
             market_state.position_ledger, cfg.exchange.endpoint, _mark,
             rate_per_s=lm.rate_per_s,
+            sweep_rate_per_s=lm.sweep_rate_per_s,
             seed_min_account_usd=lm.seed_min_account_usd,
             seed_max_accounts=lm.seed_max_accounts,
             discover_min_usd=lm.discover_min_usd,

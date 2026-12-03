@@ -148,9 +148,14 @@ storage:
 liq_map:
   enabled:              true
   trade_ignition:       false    # "ride the cascade" leg stays shadow-only (30s loop is too slow for it)
-  # poller budget: clearinghouseState = weight 2 of the 1200/min per-IP REST limit.
-  # 2.5/s = 300 weight/min. The collector container shares this IP but uses WS only.
-  rate_per_s:           2.5
+  # poller budget: clearinghouseState = weight 2 of the 1200/min per-IP REST limit,
+  # so 10 req/s is the ceiling for this host. The collector shares the IP but uses WS only.
+  #   rate_per_s        steady state, 4.0/s = 480 weight/min (measured demand ~1.5-3 req/s)
+  #   sweep_rate_per_s  cold start only (never-polled accounts queued), 7.0/s = 840 weight/min:
+  #                     first 5,000 accounts in ~12 min, all ~17,500 in ~42 min, once;
+  #                     later restarts resume from db/ledger_state.json in seconds
+  rate_per_s:           4.0
+  sweep_rate_per_s:     7.0
   joint_beta:           0.8      # co-movement of an account's other cross legs; 0 = venue liquidationPx as is
   seed_min_account_usd: 10000
   seed_max_accounts:    20000

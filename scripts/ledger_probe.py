@@ -1,8 +1,9 @@
 """One-shot liquidation-map probe. No keys, read-only, public endpoints.
 
-Crawls the N richest accounts from the leaderboard file, builds the position
-ledger and prints, per symbol: how much of open interest the ledger sees and
-how many USD of forced flow sit within 0.25 / 0.5 / 1 / 2 / 5 % of mark.
+Crawls the first N seed accounts from the leaderboard file (same order the
+trader uses: max of account value and day volume), builds the position ledger
+and prints, per symbol: how much of open interest the ledger sees and how many
+USD of forced flow sit within 0.25 / 0.5 / 1 / 2 / 5 % of mark.
 
     python -m scripts.ledger_probe --top 1500 --rate 4
     python -m scripts.ledger_probe --top 4000 --rate 4 --save db/ledger_state.json
@@ -81,7 +82,7 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--endpoint", default="https://api.hyperliquid.xyz")
     ap.add_argument("--symbols", default=DEFAULT_SYMBOLS)
-    ap.add_argument("--top", type=int, default=1500, help="how many richest accounts to poll")
+    ap.add_argument("--top", type=int, default=1500, help="how many seed accounts to poll")
     ap.add_argument("--rate", type=float, default=4.0, help="requests per second")
     ap.add_argument("--min-account-usd", type=float, default=10_000.0)
     ap.add_argument("--joint-beta", type=float, default=0.8)

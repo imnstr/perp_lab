@@ -131,7 +131,9 @@ class LiqMapCfg(BaseModel):
     enabled:              bool  = False
     trade_ignition:       bool  = False     # ignition is shadow-only unless set
     # ledger / poller
-    rate_per_s:           float = 2.5       # clearinghouseState = weight 2 of 1200/min per IP
+    # clearinghouseState = weight 2 of 1200/min per IP → 10 req/s is the ceiling.
+    rate_per_s:           float = 4.0       # steady state: 480 weight/min
+    sweep_rate_per_s:     float = 7.0       # cold start only, while unpolled accounts remain: 840
     joint_beta:           float = 0.8       # co-movement of other cross legs, 0 = venue liqPx as is
     seed_min_account_usd: float = 10_000
     seed_max_accounts:    int   = 20_000
