@@ -264,8 +264,8 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] B2 — deferred to GAPS.md (5s уже закрывает 90% edge)
 
 ### C. OI change signal
-- [ ] C1 — src/signals/oi_change.py
-- [ ] C2 — ctx_store + open_interest_series in market_state
+- [x] C1 — src/signals/oi_change.py (z-score + tanh, threshold |z|>1.0)
+- [x] C2 — src/data/context.py CtxStore + market_state.ingest_ctx / open_interest_series / oi_change_pct
 - [ ] C3 — _ctx_pump in main.py
 - [ ] C4 — enable in config with weight 0.25
 

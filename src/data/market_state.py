@@ -10,6 +10,7 @@ from .orderbook    import OrderBookStore
 from .cvd          import CvdStore
 from .funding      import FundingStore
 from .liquidations import LiquidationStore, Liquidation
+from .context      import CtxStore
 
 
 class MarketState:
@@ -32,6 +33,7 @@ class MarketState:
         self.cvd_store         = CvdStore(symbols, candle_timeframes)
         self.funding_store     = FundingStore(symbols, funding_window)
         self.liquidation_store = LiquidationStore(symbols, liquidations_retention_s)
+        self.ctx_store         = CtxStore(symbols)   # C2 (Fable): derivatives timeseries
 
         self._regime:    dict[str, str]   = {s: "chop" for s in symbols}
         self._last_trade_ts: dict[str, float] = {s: 0.0 for s in symbols}
@@ -79,6 +81,27 @@ class MarketState:
 
     def ingest_liquidation(self, liq: Liquidation):
         self.liquidation_store.add(liq)
+
+    def ingest_ctx(self, symbol: str, mark_px=None, oracle_px=None,
+                   funding: float = 0.0, open_interest: float = 0.0,
+                   premium=None, ts: float | None = None):
+        """C2 (Fable): ingest activeAssetCtx event (OI/funding/premium/mark/oracle)."""
+        self.ctx_store.add(symbol, mark_px, oracle_px, funding, open_interest, premium, ts)
+
+    def open_interest_series(self, symbol: str, n: int | None = None) -> list[float]:
+        """Возвращает временной ряд open_interest."""
+        return self.ctx_store.series(symbol, "open_interest", n)
+
+    def oi_change_pct(self, symbol: str, minutes: int) -> float | None:
+        """log(OI_t / OI_{t-minutes}) × 100 — изменение OI за окно в процентах."""
+        last = self.ctx_store.last(symbol)
+        if last is None or last.open_interest <= 0:
+            return None
+        oi_prev = self.ctx_store.oi_at_minutes_ago(symbol, minutes)
+        if oi_prev is None or oi_prev <= 0:
+            return None
+        import math
+        return math.log(last.open_interest / oi_prev) * 100
 
     # ─── regime ──────────────────────────────────────────────────────────
 
