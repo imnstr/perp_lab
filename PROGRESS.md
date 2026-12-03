@@ -241,3 +241,46 @@ Targets: все пункты GAPS.md (C1, C2, I1, I2, I3, N1, N2, N3).
 - Server остановлен чисто через TaskStop.
 
 **Все 8 gap fixes закрыты. Loop stop.**
+
+---
+
+## Phase C — Fable audit remediation (session 3, 2026-12-03)
+
+Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
+
+### A. Code bug fixes
+- [ ] A1 — revert book_imb weight 0.25 → 0.20
+- [ ] A2 — sizing floor logging (composite.py:66-84)
+- [ ] A3 — dedup trades by tid (cvd.py + candles.py)
+- [ ] A4 — bbo channel subscription in collector
+- [ ] A5 — ATR timeframe from config (composite.py:151)
+- [ ] A6 — cvd_div emit cooldown
+- [ ] A7 — sim_executor maker fee sign fix
+- [ ] A8 — trailing stop + fixed take semantics clarification
+- [ ] A9 — warmup CVD cleanup (don't contaminate real-trade CVD)
+
+### B. Event-driven exits
+- [ ] B1 — evaluate_all cadence 30s → 5s
+- [ ] B2 — per-trade-tick exit check (optional)
+
+### C. OI change signal
+- [ ] C1 — src/signals/oi_change.py
+- [ ] C2 — ctx_store + open_interest_series in market_state
+- [ ] C3 — _ctx_pump in main.py
+- [ ] C4 — enable in config with weight 0.25
+
+### D. Per-signal exit horizons
+- [ ] D1 — read primary signal from trade reason, apply signal-specific time_stop
+
+### E. ML pipeline MVP
+- [ ] E1 — research/features/__init__.py
+- [ ] E2 — research/features/loader.py (dedup + panel builder)
+- [ ] E3 — research/features/microstructure.py (6 features)
+- [ ] E4 — research/features/derivatives.py (3 features)
+- [ ] E5 — research/features/price.py (7 features)
+- [ ] E6 — research/models/train.py (CV + ridge + lightgbm)
+- [ ] E7 — research/models/inference.py
+- [ ] E8 — research/README_FEATURES.md
+
+### История итераций (Phase C)
+(заполняется loop'ом)
