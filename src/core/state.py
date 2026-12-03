@@ -20,8 +20,9 @@ class Position:
     stop_price:   float | None = None
     take_price:   float | None = None
     peak_pnl_usd: float = 0.0
-    open_fees_usd: float = 0.0   # комиссии на вход, вычитаются из realized PnL на закрытии
-    peak_price:   float | None = None  # для trailing stop — экстремум favorable price
+    open_fees_usd: float = 0.0
+    peak_price:   float | None = None
+    primary_signal: str | None = None   # D1 (Fable): per-signal exit horizons — какой сигнал открыл
 
 
 @dataclass

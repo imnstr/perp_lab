@@ -270,7 +270,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] C4 — oi_change enabled (w=0.25), others rebalanced
 
 ### D. Per-signal exit horizons
-- [ ] D1 — read primary signal from trade reason, apply signal-specific time_stop
+- [x] D1 — primary_signal on Position + per-signal time_stop from config
 
 ### E. ML pipeline MVP
 - [ ] E1 — research/features/__init__.py

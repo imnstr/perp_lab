@@ -55,13 +55,16 @@ class RiskCfg(BaseModel):
 
 class StopsCfg(BaseModel):
     atr_period:        int   = 14
-    atr_timeframe:     str   = "1h"    # A5 (Fable): из config, не hardcode
+    atr_timeframe:     str   = "1h"
     atr_mult_stop:     float = 2.0
     atr_mult_take:     float = 3.0
     trailing_trigger:  float = 1.5
     trailing_distance: float = 1.0
-    time_stop_hours:   float = 4
+    time_stop_hours:   float = 4             # fallback если primary_signal неизвестен
     partial_take_frac: float = 0.5
+    # D1 (Fable): per-signal time_stop. Fable: corr_break edge gone после 30m,
+    # cvd_div/pair_zscore работают 1-3h, oi_change на 60m горизонте.
+    time_stop_by_signal: dict[str, float] = Field(default_factory=dict)
 
 
 class ExecutionCfg(BaseModel):

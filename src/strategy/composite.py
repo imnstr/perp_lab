@@ -122,6 +122,16 @@ class CompositeStrategy:
         # Используем реальную цену исполнения из fill'ов, не reference
         actual_entry = report.avg_fill_price or price
         size_contracts = report.filled_usd / actual_entry if actual_entry > 0 else 0
+        # D1 (Fable): primary signal = тот, чей вклад в conviction максимален
+        # (abs(signal_value × weight)). Используется для signal-specific time_stop.
+        primary = None
+        max_contrib = 0.0
+        for name, val in result.breakdown.items():
+            w = self.combiner.weights.get(name, 0.0)
+            contrib = abs(val * w)
+            if contrib > max_contrib:
+                max_contrib = contrib
+                primary = name
         from ..core.state import Position
         pos = Position(
             symbol=symbol, side=side, entry_price=actual_entry,
@@ -130,6 +140,7 @@ class CompositeStrategy:
             opened_ts=time.time(),
             open_fees_usd=report.total_fees_usd,
             peak_price=actual_entry,
+            primary_signal=primary,
         )
         self.state.positions[symbol] = pos
         await self.db.save_position(pos)
@@ -164,12 +175,16 @@ class CompositeStrategy:
 
         cfg = self.gates.cfg.stops
         atr = market_state.atr(symbol, period=cfg.atr_period, timeframe=cfg.atr_timeframe)
+        # D1 (Fable): signal-specific time_stop. Fallback на cfg.time_stop_hours.
+        time_stop = cfg.time_stop_hours
+        if pos.primary_signal and pos.primary_signal in cfg.time_stop_by_signal:
+            time_stop = cfg.time_stop_by_signal[pos.primary_signal]
         from .exit_rules import evaluate_exit
         decision = evaluate_exit(
             side=pos.side, entry_price=pos.entry_price, current_price=price,
             opened_ts=pos.opened_ts, now_ts=time.time(), atr=atr,
             atr_mult_stop=cfg.atr_mult_stop, atr_mult_take=cfg.atr_mult_take,
-            time_stop_hours=cfg.time_stop_hours,
+            time_stop_hours=time_stop,
             peak_price=pos.peak_price,
             trailing_trigger_atr=cfg.trailing_trigger,
             trailing_distance_atr=cfg.trailing_distance,

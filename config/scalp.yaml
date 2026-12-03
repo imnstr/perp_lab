@@ -82,10 +82,23 @@ risk:
 stops:
   # Трейлинг стоп имеет приоритет: когда peak_change >= trailing_trigger × ATR, trail
   # начинает отслеживать откат от пика. Фиксированный atr_mult_take применяется ТОЛЬКО
-  # пока trail не активирован (защита для позиций которые не долетели до trigger).
-  # A5 (Fable): ATR на 15m (на scalp), 1h для default профиля.
+  # пока trail не активирован.
   atr_period:        14
   atr_timeframe:     15m
+  # D1 (Fable): per-signal time_stop (часы). Fallback — time_stop_hours ниже.
+  # - corr_break edge gone после 30m → 0.5h
+  # - book_imb короткоживущий → 0.5h
+  # - oi_change на 60m горизонте → 1.5h
+  # - cvd_div pivot setups 1-3h → 2.0h
+  # - trend момент может длиться — 3.0h
+  time_stop_by_signal:
+    corr_break:   0.5
+    book_imb:     0.5
+    oi_change:    1.5
+    cvd_div:      2.0
+    trend:        3.0
+    pair_zscore:  2.0
+    funding:      2.0
   atr_mult_stop:     1.5         # 1.5×ATR stop
   atr_mult_take:     2.5         # 2.5×ATR фиксированный take (используется если trail не активирован)
   trailing_trigger:  1.0         # trail активируется на 1×ATR прибыли (было 1.2)
