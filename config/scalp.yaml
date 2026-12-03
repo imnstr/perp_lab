@@ -25,20 +25,19 @@ signals:
   enabled:
     trend:        true
     cvd_div:      true
-    funding:      false       # на 5-15m funding не меняется, отключаем шум
+    funding:      false
     liq_hunt:     false
-    book_imb:     true        # на скальпе order-book imbalance реально работает
+    book_imb:     true
     corr_break:   true
-    pair_zscore:  true
+    pair_zscore:  false       # ОТКЛЮЧЁН 2026-12-03: spurious non-stationary → всегда short
   weights:
-    trend:        0.15
-    cvd_div:      0.25
+    trend:        0.20
+    cvd_div:      0.30        # повысили — pivot-based надёжный
     funding:      0.0
     liq_hunt:     0.0
-    book_imb:     0.20
-    corr_break:   0.15
-    pair_zscore:  0.25
-  # Ниже threshold — больше сделок, scalp это активный режим
+    book_imb:     0.25
+    corr_break:   0.25
+    pair_zscore:  0.0         # weight 0 на всякий случай
   threshold_entry: 0.25
 
 # на коротких таймфреймах ADX менее чувствителен — снижаем планку
@@ -80,12 +79,12 @@ risk:
 # Скальп-стопы: tighter + коротки time-stop
 stops:
   atr_period:        14
-  atr_mult_stop:     1.5         # 1.5×ATR (на 5m ~ 0.3-0.6%)
-  atr_mult_take:     2.5         # 2.5×ATR
-  trailing_trigger:  1.2
-  trailing_distance: 0.8
-  time_stop_hours:   0.5         # 30 минут max удержание
-  partial_take_frac: 0.5
+  atr_mult_stop:     1.5         # 1.5×ATR stop
+  atr_mult_take:     2.5         # 2.5×ATR фиксированный take (используется если trail не активирован)
+  trailing_trigger:  1.0         # trail активируется на 1×ATR прибыли (было 1.2)
+  trailing_distance: 0.6         # 0.6×ATR откат от peak — triggers sooner (было 0.8)
+  time_stop_hours:   1.5         # 90 min — даём winners время пройти trail trigger (было 30 min)
+  partial_take_frac: 0.0         # partial take пока не используется
 
 execution:
   default_style:       maker
