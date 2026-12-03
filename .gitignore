@@ -17,3 +17,5 @@ perp_lab_scalp.db
 __pycache__/
 research/data/ticks/
 .venv/
+# liq_map: position-ledger warm-start state (lives in the trader_db volume on the VPS)
+db/ledger_state.*
