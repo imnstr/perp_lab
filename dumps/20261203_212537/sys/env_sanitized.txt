@@ -1,0 +1,19 @@
+# Hyperliquid
+HYPERLIQUID_PRIVATE_KEY=***REDACTED***
+HYPERLIQUID_WALLET_ADDRESS=***REDACTED***
+
+# Bybit (опционально)
+BYBIT_API_KEY=***REDACTED***
+BYBIT_API_SECRET=***REDACTED***
+
+# Telegram alerts
+TELEGRAM_BOT_TOKEN=***REDACTED***
+TELEGRAM_CHAT_ID=***REDACTED***
+
+# Web panel auth (если открываешь не на localhost)
+ADMIN_USER=***REDACTED***
+ADMIN_PASS_HASH=***REDACTED***
+KILL_SWITCH_PIN=***REDACTED***
+
+# Logging
+LOG_LEVEL=***REDACTED***

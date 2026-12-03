@@ -1,0 +1,40 @@
+# Два профиля-примера. Копировать в default.yaml при необходимости.
+# Переопределяют только изменённые секции, остальное — как в default.yaml.
+
+# ─────────────────────────────────────────────────────────────
+#  AGGRESSIVE — большие размеры, быстрый вход, слабее фильтры
+# ─────────────────────────────────────────────────────────────
+aggressive:
+  signals:
+    threshold_entry: 0.30
+  risk:
+    base_size_pct:     4.0
+    kelly_fraction:    0.5
+    max_concurrent:    5
+    max_notional_pct:  120    # с плечом
+    drawdown:
+      daily_pct:       5.0
+      weekly_pct:      15.0
+  stops:
+    atr_mult_stop:     1.5
+    atr_mult_take:     4.0
+
+# ─────────────────────────────────────────────────────────────
+#  CONSERVATIVE — маленькие размеры, жёсткие фильтры
+# ─────────────────────────────────────────────────────────────
+conservative:
+  signals:
+    threshold_entry: 0.55
+  risk:
+    base_size_pct:     1.0
+    kelly_fraction:    0.2
+    max_concurrent:    2
+    max_notional_pct:  40
+    drawdown:
+      daily_pct:       2.0
+      weekly_pct:      6.0
+      total_pct:       15.0
+  stops:
+    atr_mult_stop:     2.5
+    atr_mult_take:     2.5
+    time_stop_hours:   2
