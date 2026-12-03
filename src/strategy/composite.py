@@ -57,13 +57,20 @@ class CompositeStrategy:
         if abs(result.conviction) < self.combiner.threshold_entry:
             return
 
+        # A2 (Fable): log каждый отклонённый сигнал — Fable насчитал 2362 из
+        # 2431 non-opens были из-за уже открытой позиции + size cut. Теперь видно в логах.
+        import logging
+        log = logging.getLogger("perp_lab.strategy")
+
         if symbol in self.state.positions:
+            log.info(f"[SKIP:open_pos] {symbol} conv={result.conviction:+.3f} already has position")
             return
 
         cur_vol = market_state.realized_volatility(symbol)
         med_vol = market_state.median_volatility(symbol)
         vol_gate = self.gates.check_volatility(cur_vol, med_vol)
         if not vol_gate.allowed:
+            log.info(f"[SKIP:vol] {symbol} conv={result.conviction:+.3f} reason={vol_gate.reason}")
             return
 
         corr_penalty = self.gates.check_correlation(
@@ -76,11 +83,19 @@ class CompositeStrategy:
             vol_adjustment=vol_gate.size_multiplier,
             correlation_penalty=corr_penalty,
         )
-        if sized.notional_usd < self.gates.cfg.risk.min_notional_usd:
+        min_not = self.gates.cfg.risk.min_notional_usd
+        if sized.notional_usd < min_not:
+            log.info(
+                f"[SKIP:size] {symbol} conv={result.conviction:+.3f} "
+                f"notional=${sized.notional_usd:.2f} < min=${min_not} "
+                f"(corr_penalty={corr_penalty:.2f} vol_adj={vol_gate.size_multiplier:.2f})"
+            )
             return
 
         cap_gate = self.gates.check_position_cap(self.state, sized.notional_usd)
         if not cap_gate.allowed:
+            log.info(f"[SKIP:cap] {symbol} conv={result.conviction:+.3f} "
+                     f"notional=${sized.notional_usd:.2f} reason={cap_gate.reason}")
             return
 
         side = "long" if result.conviction > 0 else "short"
