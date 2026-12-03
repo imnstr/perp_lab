@@ -273,8 +273,8 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] D1 — primary_signal on Position + per-signal time_stop from config
 
 ### E. ML pipeline MVP
-- [ ] E1 — research/features/__init__.py
-- [ ] E2 — research/features/loader.py (dedup + panel builder)
+- [x] E1 — research/features/__init__.py
+- [x] E2 — loader.py: dedup by tid, 1-min panel with trades+book+ctx+bbo
 - [ ] E3 — research/features/microstructure.py (6 features)
 - [ ] E4 — research/features/derivatives.py (3 features)
 - [ ] E5 — research/features/price.py (7 features)
