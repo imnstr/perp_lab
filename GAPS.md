@@ -1,5 +1,13 @@
 # GAPS — что не доделано и как это бьёт
 
+### B2 (deferred) — per-trade-tick exit (event-driven)
+**Status:** отложено в пользу B1 (5s cadence) — Fable замерил +15.5 bps/trade для 30s→5s,
+переход 5s→event-driven даст ещё +1-2 bps ценой сильной связности market_state ↔ strategy.
+**Fix в будущем:** добавить callback-registry `market_state.on_trade(symbol, cb)` + в strategy
+подписать `_manage_open_position` с throttle 500ms (anti-thundering herd на BTC/HYPE).
+
+
+
 Хорошо видимые пробелы после итогового запуска. Ранжированы по важности.
 
 ## Critical (без них paper/live даст неполный результат)
