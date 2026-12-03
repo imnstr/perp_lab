@@ -279,8 +279,35 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] E4 — derivatives features (OI chg 15/60, funding chg, premium z, oi×mom)
 - [x] E5 — price features (mom, bipower, eff, jump_share, vwap_dev, beta-residual, xs_rank)
 - [x] E6 — train.py: CPCV walk-forward + ridge + optional lightgbm, IC + decile metrics
-- [ ] E7 — research/models/inference.py
-- [ ] E8 — research/README_FEATURES.md
+- [x] E7 — inference.py (pickle load/save, ModelMeta, predict)
+- [x] E8 — README_FEATURES.md (full feature catalog + target + CV spec + success criteria)
 
 ### История итераций (Phase C)
 (заполняется loop'ом)
+
+## Phase C finished (session 3, 2026-12-03)
+
+**24/24 items complete** (23 done, 1 deferred B2).
+
+- **Phase A (9/9):** config fix (book_imb), sizing floor logging, tid dedup,
+  bbo subscription, atr_timeframe, cvd_div cooldown, sim maker fee, trailing
+  semantics, warmup cvd cleanup.
+- **Phase B (1/2 + 1 defer):** check_positions @ 5s dedicated task.
+- **Phase C (4/4):** oi_change signal + CtxStore + ctx_pump + config wiring.
+- **Phase D (1/1):** primary_signal on Position + per-signal time_stop.
+- **Phase E (8/8):** feature library (microstructure/derivatives/price), loader
+  with tid dedup, compose, train.py pipeline, inference.py, README_FEATURES.md.
+
+**Total LOC:** ~69 Python files in src/ + research/.
+
+**What's on VPS after `git pull && docker compose up -d --build`:**
+- paper trader с новой scalp.yaml config (oi_change активен, book_imb понижен)
+- collector с bbo/ctx каналами + ParquetWriter rotation + SIGTERM graceful
+- backup snapshots каждые 6h
+- 5-second position check cadence (вместо 30s)
+
+**Next steps (вне loop):**
+1. User: git pull + docker compose up -d --build на VPS.
+2. Собираем 1-2 недели данных на новой схеме (с bbo+ctx).
+3. `python -m research.models.train --dump dumps/<latest> --horizon 60` — первая ML оценка.
+4. Если daily IC t-stat > 3 — подключить ml_predictor signal в combiner.
