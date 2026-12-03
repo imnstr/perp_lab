@@ -79,6 +79,7 @@ risk:
 # Скальп-стопы: tighter + коротки time-stop
 stops:
   atr_period:        14
+  atr_timeframe:     15m           # A5 (Fable): на скальпе 15m ATR вместо 1h
   atr_mult_stop:     1.5         # 1.5×ATR stop
   atr_mult_take:     2.5         # 2.5×ATR фиксированный take (используется если trail не активирован)
   trailing_trigger:  1.0         # trail активируется на 1×ATR прибыли (было 1.2)

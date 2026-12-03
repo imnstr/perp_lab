@@ -127,7 +127,7 @@ async def run(
             # exit-логика: единые правила из strategy.exit_rules
             if sym in book.positions:
                 pos = book.positions[sym]
-                atr = ms.atr(sym, period=cfg.stops.atr_period, timeframe="1h")
+                atr = ms.atr(sym, period=cfg.stops.atr_period, timeframe=cfg.stops.atr_timeframe)
                 from ..strategy.exit_rules import evaluate_exit
                 decision = evaluate_exit(
                     side=pos["side"], entry_price=pos["entry"],

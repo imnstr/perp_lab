@@ -253,7 +253,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] A2 — sizing floor logging (composite.py:66-84)
 - [x] A3 — dedup trades by tid in market_state.ingest_trade (ring buffer 10k per symbol)
 - [x] A4 — bbo channel subscription in collector (L1 updates → bbo_SYM_*.parquet)
-- [ ] A5 — ATR timeframe from config (composite.py:151)
+- [x] A5 — ATR timeframe from config (atr_timeframe field, scalp=15m, default=1h)
 - [ ] A6 — cvd_div emit cooldown
 - [ ] A7 — sim_executor maker fee sign fix
 - [ ] A8 — trailing stop + fixed take semantics clarification

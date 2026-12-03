@@ -55,6 +55,7 @@ class RiskCfg(BaseModel):
 
 class StopsCfg(BaseModel):
     atr_period:        int   = 14
+    atr_timeframe:     str   = "1h"    # A5 (Fable): из config, не hardcode
     atr_mult_stop:     float = 2.0
     atr_mult_take:     float = 3.0
     trailing_trigger:  float = 1.5

@@ -163,7 +163,7 @@ class CompositeStrategy:
             return
 
         cfg = self.gates.cfg.stops
-        atr = market_state.atr(symbol, period=cfg.atr_period, timeframe="1h")
+        atr = market_state.atr(symbol, period=cfg.atr_period, timeframe=cfg.atr_timeframe)
         from .exit_rules import evaluate_exit
         decision = evaluate_exit(
             side=pos.side, entry_price=pos.entry_price, current_price=price,
