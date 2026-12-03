@@ -35,6 +35,14 @@
 Код сигнала (`signals/liq_hunt.py`) и store (`data/liquidations.py`) уже
 готовы — нужен только второй WS pump в main.py.
 
+**Статус V2 (2026-12-04):** вместо ленты ликвидаций — сигнал `liq_map`:
+уровни ликвидации берутся заранее из публичного `clearinghouseState` по всем
+известным адресам (`src/data/position_ledger.py`, `src/data/ledger_poller.py`),
+факт ликвидации подтверждается повторным опросом адреса. Проверено 2026-12-04:
+WS-подписка `{"type":"liquidations"}` отклоняется биржей (`Error parsing JSON
+into valid websocket request`). `liq_hunt` остаётся выключенным. Описание,
+критерии остановки и команды запуска — `research/STRATEGY_V2.md`.
+
 ### 3. Persistence open позиций
 **Симптом:** при рестарте процесса все open positions теряются из памяти.
 **Причина:** `state_snapshots` пишет только equity, не позиции. `positions` таблица в schema.sql есть, но никто туда не пишет.
