@@ -105,7 +105,7 @@ def warmup_cvd_from_candles(market_state, symbols: list[str]):
                 else:
                     continue
                 # передаём середину свечи как ts чтобы попасть в её bucket
-                calc.add_trade(c.ts + 1, c.close, c.volume, side)
+                calc.add_trade(c.ts + 1, c.close, c.volume, side, is_warmup=True)
             print(f"[WARMUP] CVD {sym} {tf}: {len(calc)} buckets")
 
 

@@ -257,7 +257,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] A6 — cvd_div emit cooldown (per-symbol state, recency pick between bull/bear)
 - [x] A7 — sim_executor maker on reference price (removed sign bug that penalized sells)
 - [x] A8 — take fires only when trail NOT active, docs updated
-- [ ] A9 — warmup CVD cleanup (don't contaminate real-trade CVD)
+- [x] A9 — warmup CVD cleanup (bucket marked is_warmup, live trade resets)
 
 ### B. Event-driven exits
 - [ ] B1 — evaluate_all cadence 30s → 5s

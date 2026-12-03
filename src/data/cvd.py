@@ -11,6 +11,8 @@ class CvdBucket:
     ts:     int         # aligned timeframe boundary
     delta:  float       # сумма (buy_vol - sell_vol) внутри бакета
     cvd:    float       # cumulative от самого начала
+    is_warmup: bool = False   # A9 (Fable): True если bucket из candle-colored warmup —
+                              # при первом live-трейде в этот bucket он сбрасывается
 
 
 class CvdCalculator:
@@ -28,24 +30,41 @@ class CvdCalculator:
     def __len__(self) -> int:
         return len(self._deque)
 
-    def add_trade(self, ts: float, price: float, size: float, side: str):
-        """side: 'buy' = aggressor on bid-side (market buy), 'sell' = market sell."""
+    def add_trade(self, ts: float, price: float, size: float, side: str,
+                  is_warmup: bool = False):
+        """side: 'buy' = aggressor on bid-side (market buy), 'sell' = market sell.
+        is_warmup: True если это candle-colored volume из warmup — bucket помечается.
+        Когда приходит live-трейд в bucket с is_warmup=True — bucket сбрасывается
+        (откат cumulative) и пересчитывается с нуля с живыми данными."""
         bucket = align_ts(ts, self.tf_seconds)
         delta  = size if side == "buy" else -size
-        self._cumulative += delta
 
         last = self._deque[-1] if self._deque else None
+
+        # A9: если LIVE трейд попадает в warmup bucket — откатываем его contribution
+        if not is_warmup and last is not None and last.ts == bucket and last.is_warmup:
+            # откатываем warmup вклад
+            self._cumulative -= last.delta
+            last.delta = 0.0
+            last.cvd   = self._cumulative
+            last.is_warmup = False
+
+        self._cumulative += delta
+
         if last is None or bucket > last.ts:
             if last is not None:
                 expected = last.ts + self.tf_seconds
                 while expected < bucket:
-                    # flat бакет без трейдов, cvd не меняется
-                    self._deque.append(CvdBucket(expected, 0.0, last.cvd))
+                    # flat бакет без трейдов
+                    self._deque.append(CvdBucket(expected, 0.0, last.cvd, is_warmup=last.is_warmup))
                     expected += self.tf_seconds
-            self._deque.append(CvdBucket(bucket, delta, self._cumulative))
+            self._deque.append(CvdBucket(bucket, delta, self._cumulative, is_warmup=is_warmup))
         else:
             last.delta += delta
             last.cvd    = self._cumulative
+            # если текущий трейд live — bucket теряет warmup-flag
+            if not is_warmup:
+                last.is_warmup = False
 
     def series_cvd(self, n: int | None = None) -> list[float]:
         if n is None or n >= len(self._deque):
@@ -86,9 +105,10 @@ class CvdStore:
     def calc(self, symbol: str, timeframe: str) -> CvdCalculator:
         return self._calcs[symbol][timeframe]
 
-    def add_trade(self, symbol: str, ts: float, price: float, size: float, side: str):
+    def add_trade(self, symbol: str, ts: float, price: float, size: float, side: str,
+                  is_warmup: bool = False):
         for tf in self.timeframes:
-            self._calcs[symbol][tf].add_trade(ts, price, size, side)
+            self._calcs[symbol][tf].add_trade(ts, price, size, side, is_warmup=is_warmup)
 
     def series(self, symbol: str, timeframe: str, n: int | None = None) -> list[float]:
         return self._calcs[symbol][timeframe].series_cvd(n)
