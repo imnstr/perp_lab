@@ -260,7 +260,7 @@ Targets: all items A1-A9, B1-B2, C1-C4, D1, E1-E8 from LOOP_PROMPT.md.
 - [x] A9 — warmup CVD cleanup (bucket marked is_warmup, live trade resets)
 
 ### B. Event-driven exits
-- [ ] B1 — evaluate_all cadence 30s → 5s
+- [x] B1 — separate check_positions task @ 5s (entry eval stays 30s)
 - [ ] B2 — per-trade-tick exit check (optional)
 
 ### C. OI change signal

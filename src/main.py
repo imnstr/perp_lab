@@ -289,6 +289,15 @@ def register_scheduler_tasks(
         for sym in symbols:
             market_state.detect_liq_cascade(sym)
 
+    async def check_positions():
+        """B1 (Fable): отдельный tick 5s только для управления открытыми позициями.
+        Fable замерил +15.5 bps/trade при переходе с 30s на 5s polling."""
+        for sym in list(state.positions.keys()):
+            try:
+                await strategy._manage_open_position(sym, market_state)
+            except Exception as e:
+                print(f"[POS_CHECK] {sym} failed: {e}")
+
     async def reconcile_positions():
         # Только для live — SimExecutor всегда отдаёт [], так что сверка бессмысленна.
         if mode != "live":
@@ -319,7 +328,8 @@ def register_scheduler_tasks(
             state.kill(reason)
             await alerter.send(f"⛔ reconcile drift — trading paused: {reason}")
 
-    sched.add("evaluate_all",   30.0,  evaluate_all)
+    sched.add("evaluate_all",   30.0,  evaluate_all)         # entry eval
+    sched.add("check_positions", 5.0,  check_positions)      # B1: exit eval @ 5s
     sched.add("snapshot_state", float(cfg.storage.snapshot_interval_s), snapshot_state)
     sched.add("maintain_regime",300.0, maintain_regime)
     sched.add("cascade_scan",   60.0,  cascade_scan)
