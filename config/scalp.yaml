@@ -78,8 +78,12 @@ risk:
 
 # Скальп-стопы: tighter + коротки time-stop
 stops:
+  # Трейлинг стоп имеет приоритет: когда peak_change >= trailing_trigger × ATR, trail
+  # начинает отслеживать откат от пика. Фиксированный atr_mult_take применяется ТОЛЬКО
+  # пока trail не активирован (защита для позиций которые не долетели до trigger).
+  # A5 (Fable): ATR на 15m (на scalp), 1h для default профиля.
   atr_period:        14
-  atr_timeframe:     15m           # A5 (Fable): на скальпе 15m ATR вместо 1h
+  atr_timeframe:     15m
   atr_mult_stop:     1.5         # 1.5×ATR stop
   atr_mult_take:     2.5         # 2.5×ATR фиксированный take (используется если trail не активирован)
   trailing_trigger:  1.0         # trail активируется на 1×ATR прибыли (было 1.2)

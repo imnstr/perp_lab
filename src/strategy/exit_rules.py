@@ -67,18 +67,19 @@ def evaluate_exit(
         return ExitDecision(True, f"stop {change_pct*100:+.2f}%",
                             change_pct, stop_pct, take_pct, new_peak)
 
-    # Если trailing активен — проверяем trail-stop
-    if trail_trigger_pct > 0 and peak_change_pct >= trail_trigger_pct:
-        # Текущее отступление от peak
+    # Trailing stop — приоритет если активирован (peak достиг trigger)
+    trail_active = trail_trigger_pct > 0 and peak_change_pct >= trail_trigger_pct
+    if trail_active:
         drawdown_from_peak = (new_peak - current_price) / entry_price * direction
-        # Если откат > trail_dist — закрываем
         if drawdown_from_peak >= trail_dist_pct:
             return ExitDecision(True,
                                 f"trail {change_pct*100:+.2f}% (peak {peak_change_pct*100:+.2f}%)",
                                 change_pct, stop_pct, take_pct, new_peak)
 
-    # Если trailing НЕ активен — обычный take
-    if trail_trigger_pct == 0 and change_pct >= take_pct:
+    # A8 (Fable): fixed take работает ВСЕГДА пока trailing не активирован.
+    # Старая реализация: trail_trigger>0 полностью отключал take — теперь
+    # take ловит gap-moves которые проскочили trigger.
+    if not trail_active and change_pct >= take_pct:
         return ExitDecision(True, f"take {change_pct*100:+.2f}%",
                             change_pct, stop_pct, take_pct, new_peak)
 
