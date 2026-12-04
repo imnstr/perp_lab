@@ -160,6 +160,23 @@ class LiqMapCfg(BaseModel):
     cooldown_s:        float = 900
 
 
+class TrendBookCfg(BaseModel):
+    """Trend paper book (research/STRATEGY_V3.md): a separate virtual account
+    that follows the one-month trend on `coins`, each sized to the same risk.
+    Mirrors strategy.trend_core.TrendParams; nothing here was fitted."""
+    enabled:           bool  = False
+    equity_usd:        float = 1000.0
+    coins:             list[str] = Field(default_factory=list)   # empty = the trader's symbols
+    lookback_days:     int   = 28
+    vol_days:          int   = 30
+    slot_vol:          float = 0.50     # annual vol per coin slot; book vol ≈ 0.75-0.85 x this
+    max_slot_leverage: float = 1.5
+    band:              float = 0.25
+    fee_bps:           float = 5.0      # one-way paper cost: taker 4.5 + spread
+    min_trade_usd:     float = 10.0     # venue minimum order value
+    tick_interval_s:   float = 300.0
+
+
 class Config(BaseModel):
     mode:     str
     exchange: ExchangeCfg
@@ -174,6 +191,7 @@ class Config(BaseModel):
     web:      WebCfg
     storage:  StorageCfg
     liq_map:  LiqMapCfg = Field(default_factory=LiqMapCfg)
+    trend_book: TrendBookCfg = Field(default_factory=TrendBookCfg)
 
 
 class ConfigLoader:

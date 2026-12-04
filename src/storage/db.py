@@ -123,6 +123,59 @@ class Database:
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, r)) for r in rows]
 
+    # ─── trend paper book ────────────────────────────────────────────────
+
+    async def trend_record_trades(self, trades: list[dict]):
+        if not trades:
+            return
+        await self._conn.executemany(
+            "INSERT INTO trend_trades (ts, coin, side, units, px, notional, fee, reason) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            [(t["ts"], t["coin"], t["side"], t["units"], t["px"], t["notional"], t["fee"],
+              t.get("reason")) for t in trades])
+        await self._conn.commit()
+
+    async def trend_snapshot(self, ts: int, equity: float, gross: float, net: float,
+                             realized: float, unrealized: float, fees: float, funding: float):
+        await self._conn.execute(
+            "INSERT OR REPLACE INTO trend_equity "
+            "(ts, equity, gross, net, realized, unrealized, fees, funding) VALUES (?,?,?,?,?,?,?,?)",
+            (ts, equity, gross, net, realized, unrealized, fees, funding))
+        await self._conn.commit()
+
+    async def trend_save_state(self, state_json: str, positions: list[tuple]):
+        """Account totals and the full position list, replaced in one transaction."""
+        await self._conn.execute(
+            "INSERT OR REPLACE INTO trend_state (k, v) VALUES ('book', ?)", (state_json,))
+        await self._conn.execute("DELETE FROM trend_positions")
+        if positions:
+            await self._conn.executemany(
+                "INSERT INTO trend_positions (coin, units, avg_px) VALUES (?,?,?)", positions)
+        await self._conn.commit()
+
+    async def trend_load_state(self) -> tuple[str | None, list[tuple]]:
+        async with self._conn.execute("SELECT v FROM trend_state WHERE k='book'") as cur:
+            row = await cur.fetchone()
+        async with self._conn.execute("SELECT coin, units, avg_px FROM trend_positions") as cur:
+            rows = await cur.fetchall()
+        return (row[0] if row else None), [tuple(r) for r in rows]
+
+    async def trend_equity_curve(self, limit: int = 2000) -> list[dict]:
+        async with self._conn.execute(
+            "SELECT ts, equity, gross, net, fees, funding FROM trend_equity "
+            "ORDER BY ts DESC LIMIT ?", (limit,)) as cur:
+            rows = await cur.fetchall()
+        return [{"ts": r[0], "equity": r[1], "gross": r[2], "net": r[3], "fees": r[4],
+                 "funding": r[5]} for r in reversed(rows)]
+
+    async def trend_recent_trades(self, limit: int = 50) -> list[dict]:
+        async with self._conn.execute(
+            "SELECT ts, coin, side, units, px, notional, fee, reason FROM trend_trades "
+            "ORDER BY id DESC LIMIT ?", (limit,)) as cur:
+            rows = await cur.fetchall()
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r)) for r in rows]
+
     async def recent_trades(self, limit: int = 50) -> list[dict]:
         async with self._conn.execute(
             "SELECT * FROM trades ORDER BY id DESC LIMIT ?", (limit,)

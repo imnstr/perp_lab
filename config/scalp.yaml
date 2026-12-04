@@ -182,3 +182,24 @@ liq_map:
   max_ledger_lag_s:  20
   hold_s:            180
   cooldown_s:        900
+
+# ─── V3: trend paper book (research/STRATEGY_V3.md) ──────────────────────────
+# A separate virtual account. Once a day, after the venue's daily bar closes:
+# direction = sign of the 28-day return, every coin sized to the same risk,
+# trade only on a flip or when the target left the band. Does not touch the
+# scalp book or its signals. One setting, not fitted; change slot_vol to change
+# risk, nothing else.
+#   slot_vol 0.25 → book vol ~20%/y, backtest drawdown -26%, mean week +0.5%
+#   slot_vol 0.50 → book vol ~37-42%/y, drawdown -34..-45%, mean week +0.85..1.0%
+trend_book:
+  enabled:           true
+  equity_usd:        1000
+  coins:             []          # empty = all symbols above
+  lookback_days:     28
+  vol_days:          30
+  slot_vol:          0.50
+  max_slot_leverage: 1.5
+  band:              0.25
+  fee_bps:           5.0
+  min_trade_usd:     10
+  tick_interval_s:   300

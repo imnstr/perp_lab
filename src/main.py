@@ -313,6 +313,7 @@ def register_scheduler_tasks(
     regime_signal: RegimeFilter, latest_signals: dict,
     adapter, mode: str, alerter,
     liqmap: dict | None = None,
+    trend=None,
 ):
     symbols = cfg.symbols
 
@@ -460,6 +461,12 @@ def register_scheduler_tasks(
         sched.add("ledger_persist", 300.0, ledger_persist)
         sched.add("ledger_status",  300.0, ledger_status)
 
+    if trend is not None:
+        async def trend_tick():
+            await trend.tick()
+
+        sched.add("trend_tick", float(cfg.trend_book.tick_interval_s), trend_tick)
+
 
 # ─────────────────────────── entrypoints ────────────────────────────
 
@@ -529,6 +536,35 @@ async def run_live(args):
                               retention_days=lm.snapshot_retention_days)
         liqmap = {"shadow": shadow, "poller": poller, "signal": lm_signal}
 
+    # V3: trend paper book — its own virtual account, independent of the scalp book.
+    trend = None
+    if cfg.trend_book.enabled:
+        from .strategy.trend_book import TrendBook
+        from .strategy.trend_core import TrendParams
+        tb = cfg.trend_book
+        coins = [c for c in (tb.coins or cfg.symbols) if c in cfg.symbols]
+        dropped = [c for c in (tb.coins or []) if c not in cfg.symbols]
+        if dropped:
+            log.warning(f"[trend] no price feed for {dropped} (not in symbols) — left out")
+        if coins:
+            trend = TrendBook(
+                db, market_state, coins, cfg.exchange.endpoint,
+                TrendParams(lookback_days=tb.lookback_days, vol_days=tb.vol_days,
+                            slot_vol=tb.slot_vol, max_slot_leverage=tb.max_slot_leverage,
+                            band=tb.band),
+                equity_usd=tb.equity_usd, fee_bps=tb.fee_bps, min_trade_usd=tb.min_trade_usd)
+            await trend.load()
+            log.info(f"[trend] paper book on {coins}: slot_vol={tb.slot_vol:.0%} "
+                     f"lookback={tb.lookback_days}d band={tb.band:.0%} "
+                     f"equity=${trend.equity():.2f}")
+
+    async def trend_status():
+        if trend is None:
+            return {"enabled": False}
+        return {"enabled": True, **trend.status(),
+                "trades": await db.trend_recent_trades(30),
+                "equity_curve": await db.trend_equity_curve(1000)}
+
     async def liqmap_status():
         if liqmap is None:
             return {"enabled": False}
@@ -550,6 +586,7 @@ async def run_live(args):
         "kill_cb":       kill_cb,
         "latest_signals": latest_signals,
         "liqmap_status": liqmap_status,
+        "trend_status":  trend_status,
     })
 
     # ws feeds per symbol
@@ -572,7 +609,7 @@ async def run_live(args):
     regime_signal = strategy.combiner.signals[0]  # первый в списке — RegimeFilter
     register_scheduler_tasks(
         sched, state, market_state, strategy, db, cfg, regime_signal, latest_signals,
-        adapter=adapter, mode=args.mode, alerter=alerter, liqmap=liqmap,
+        adapter=adapter, mode=args.mode, alerter=alerter, liqmap=liqmap, trend=trend,
     )
     await sched.start()
 
@@ -601,6 +638,8 @@ async def run_live(args):
                 pass
         if poller is not None:
             await poller.aclose()
+        if trend is not None:
+            await trend.aclose()
         await db.close()
 
 

@@ -88,6 +88,14 @@ def create_app(context) -> FastAPI:
             return {"enabled": False}
         return await fn()
 
+    @app.get("/api/trend")
+    async def trend():
+        """Trend paper book: equity, weights vs targets, trades, equity curve."""
+        fn = context.get("trend_status")
+        if fn is None:
+            return {"enabled": False}
+        return await fn()
+
     @app.get("/api/trades")
     async def trades(limit: int = 50):
         return await db.recent_trades(limit=limit)

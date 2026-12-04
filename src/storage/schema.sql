@@ -95,3 +95,39 @@ CREATE TABLE IF NOT EXISTS liqmap_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_liqmap_events_ts ON liqmap_events(ts);
+
+-- trend paper book (research/STRATEGY_V3.md). A separate virtual account:
+-- nothing here is read or written by the scalp book.
+CREATE TABLE IF NOT EXISTS trend_state (
+    k TEXT PRIMARY KEY,
+    v TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trend_positions (
+    coin    TEXT PRIMARY KEY,
+    units   REAL NOT NULL,           -- signed, base units
+    avg_px  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trend_trades (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts       REAL NOT NULL,
+    coin     TEXT NOT NULL,
+    side     TEXT NOT NULL,          -- buy | sell
+    units    REAL NOT NULL,
+    px       REAL NOT NULL,
+    notional REAL NOT NULL,
+    fee      REAL NOT NULL,
+    reason   TEXT                    -- flip | resize
+);
+
+CREATE TABLE IF NOT EXISTS trend_equity (
+    ts         INTEGER PRIMARY KEY,
+    equity     REAL NOT NULL,
+    gross      REAL NOT NULL,        -- sum |notional|
+    net        REAL NOT NULL,        -- signed notional
+    realized   REAL NOT NULL,
+    unrealized REAL NOT NULL,
+    fees       REAL NOT NULL,
+    funding    REAL NOT NULL
+);
