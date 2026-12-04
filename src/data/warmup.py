@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 import httpx
 
-from .candles import Candle, TIMEFRAME_SECONDS
+from .candles import Candle, TIMEFRAME_SECONDS, MAX_CANDLES
 
 
 HL_INFO_URL = "https://api.hyperliquid.xyz/info"
@@ -50,7 +50,11 @@ async def warmup_symbol(
     async with httpx.AsyncClient(timeout=30) as client:
         for tf in timeframes:
             tf_ms = TIMEFRAME_SECONDS[tf] * 1000
-            cursor = start_ms
+            # Never ask further back than the buffer holds. The venue keeps only
+            # its ~5000 newest candles per interval: a 1m request that starts
+            # 14 days back returns nothing, the loop below stops on the first
+            # empty chunk, and every boot began with zero 1m candles.
+            cursor = max(start_ms, now_ms - MAX_CANDLES * tf_ms)
             total = 0
             while cursor < now_ms:
                 chunk_end = min(cursor + CHUNK_LIMIT * tf_ms, now_ms)

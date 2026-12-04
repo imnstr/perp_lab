@@ -27,15 +27,22 @@ class OiChange(BaseSignal):
 
     def __init__(self, change_window_minutes: int = 60,
                  z_window_hours: int = 24,
-                 emit_threshold: float = 1.0):
+                 emit_threshold: float = 1.0,
+                 sample_interval_s: float = 300.0,
+                 min_samples: int = 24):
         self.change_window_minutes = change_window_minutes
         self.z_window_hours = z_window_hours
         self.emit_threshold = emit_threshold
-        # Per-symbol история oi_change для rolling σ
-        # maxlen = 24h × 60min / change_window ≈ 24 последних значений для 60m window
-        slots = max(24, int(z_window_hours * 60 / change_window_minutes))
+        # Rolling σ over z_window_hours. The history is sampled on a clock (one
+        # value per sample_interval_s), not once per compute() call: compute()
+        # runs 1-2x per 30 s tick, and the old 24-slot deque therefore held the
+        # last 6-12 MINUTES of near-identical values. Its σ was tiny, |z| was
+        # huge, and the signal sat at ±1 = -sign(60m OI change) almost always.
+        self.sample_interval_s = sample_interval_s
+        self.min_samples = min_samples          # 24 x 5 min = 2 h before the first emit
+        self._slots = max(min_samples, int(z_window_hours * 3600 / sample_interval_s))
         self._history: dict[str, deque[float]] = {}
-        self._slots = slots
+        self._last_sample_ts: dict[str, float] = {}
 
     async def compute(self, symbol: str, market_state) -> SignalValue:
         if symbol not in self._history:
@@ -46,10 +53,15 @@ class OiChange(BaseSignal):
             return SignalValue(self.name, 0.0, {"reason": "no_oi_history"})
 
         hist = self._history[symbol]
-        hist.append(change)
+        ctx = market_state.ctx_store.last(symbol)
+        now = ctx.ts if ctx is not None else 0.0
+        if now - self._last_sample_ts.get(symbol, float("-inf")) >= self.sample_interval_s:
+            hist.append(change)
+            self._last_sample_ts[symbol] = now
 
-        if len(hist) < 5:
-            return SignalValue(self.name, 0.0, {"change_pct": change, "reason": "warmup"})
+        if len(hist) < self.min_samples:
+            return SignalValue(self.name, 0.0, {"change_pct": change, "reason": "warmup",
+                                                "n_samples": len(hist)})
 
         sigma = statistics.pstdev(hist)
         if sigma <= 0:

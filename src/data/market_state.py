@@ -198,7 +198,9 @@ class MarketState:
             prices = [c.close for c in h1[-25:]]
             returns = [math.log(prices[i]/prices[i-1]) for i in range(1, len(prices)) if prices[i-1] > 0]
             if not returns: return 0.0
-            return math.sqrt(sum(r*r for r in returns) / len(returns))
+            # per-HOUR vol → per-1m-bar vol, the unit of the main path below.
+            # Without the /sqrt(60) the first hour after boot read ~8x too high.
+            return math.sqrt(sum(r*r for r in returns) / len(returns)) / math.sqrt(60.0)
 
         prices = [c.close for c in candles[-n_needed:]]
         returns = [math.log(prices[i]/prices[i-1]) for i in range(1, len(prices)) if prices[i-1] > 0]

@@ -21,18 +21,31 @@ class CtxPoint:
 
 
 class CtxStore:
-    """Rolling store ctx events per symbol. maxlen ~ 4000 для 24h при 30s-cadence."""
+    """Rolling store ctx events per symbol, one point per `bucket_s` seconds.
 
-    def __init__(self, symbols: list[str], maxlen: int = 4000):
+    The feed pushes roughly one event per second per symbol (measured
+    0.6–1.2/s on 2026-12-04), not one per 30 s as first assumed. Appending
+    every event to a 4000-slot deque kept only 55–110 minutes, so the 60-minute
+    OI lookback behind `oi_change` was missing part or all of the time. Now the
+    newest event of each bucket replaces the previous one: `last()` is still the
+    latest event, and 6000 slots x 15 s = 25 h of history."""
+
+    def __init__(self, symbols: list[str], maxlen: int = 6000, bucket_s: float = 15.0):
+        self.bucket_s = bucket_s
         self._hist: dict[str, deque[CtxPoint]] = {s: deque(maxlen=maxlen) for s in symbols}
 
     def add(self, symbol: str, mark_px, oracle_px, funding: float, oi: float,
             premium=None, ts: float | None = None):
         ts = ts if ts is not None else time.time()
-        self._hist[symbol].append(CtxPoint(
+        point = CtxPoint(
             ts=ts, mark_px=mark_px, oracle_px=oracle_px,
             funding=funding, open_interest=oi, premium=premium,
-        ))
+        )
+        q = self._hist[symbol]
+        if q and int(q[-1].ts // self.bucket_s) == int(ts // self.bucket_s):
+            q[-1] = point
+        else:
+            q.append(point)
 
     def last(self, symbol: str) -> CtxPoint | None:
         q = self._hist[symbol]
